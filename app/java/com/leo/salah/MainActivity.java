@@ -89,7 +89,7 @@ public class MainActivity extends BaseActivity {
         gear.setOnClickListener(v -> startActivity(new Intent(this, SettingsActivity.class)));
         FrameLayout.LayoutParams glp = new FrameLayout.LayoutParams(
                 FrameLayout.LayoutParams.WRAP_CONTENT, FrameLayout.LayoutParams.WRAP_CONTENT,
-                Gravity.TOP | Gravity.START);
+                Gravity.TOP | Gravity.LEFT); // pinned top-left in both moods
         int gm = Ui.dp(this, 24);
         glp.setMargins(gm, gm, 0, 0);
         frame.addView(gear, glp);

@@ -221,22 +221,33 @@ public class SkyView extends View {
         float amp = WindMath.swayAmp(windKmh);
         float ground = h * 0.995f;
 
-        // grass: thin blades rooted near the bottom edge
+        // grass: curved, tapered blades rooted near the bottom edge, bending
+        // with the wind instead of straight sticks
+        Path blade = new Path();
         paint.setColor(grassColor());
-        paint.setStrokeCap(Paint.Cap.ROUND);
-        paint.setStrokeWidth(Math.max(2f, h * 0.004f));
         for (int i = 0; i < gx.length; i++) {
             float bx = gx[i] * w;
             float by = ground - (i % 5) * h * 0.004f;
             float bh = h * 0.045f * gH[i];
             float sway = (float) Math.sin(phase + gPhase[i]) * amp * 0.45f;
             float tipX = bx + (lean + sway) * bh * 1.1f;
-            canvas.drawLine(bx, by, tipX, by - bh, paint);
+            float tipY = by - bh;
+            float bw = Math.max(2.5f, h * 0.006f);
+            float midX = bx + (lean + sway) * bh * 0.55f;
+            float midY = by - bh * 0.6f;
+            blade.reset();
+            blade.moveTo(bx - bw * 0.5f, by);
+            blade.quadTo(midX - bw * 0.3f, midY, tipX, tipY);
+            blade.quadTo(midX + bw * 0.3f, midY, bx + bw * 0.5f, by);
+            blade.close();
+            canvas.drawPath(blade, paint);
         }
 
-        // trees: trunk + three stacked pine tiers, tops pushed by the wind
+        // trees: trunk + a round, puffy canopy of overlapping circles with a
+        // lighter crown, tops pushed by the wind — not stacked triangles
         int trunk = prayer == 4 ? 0xFF0B0E14 : 0xFF3A2A20;
-        Path tier = new Path();
+        int canopy = canopyColor();
+        int crown = lighten(canopy, 0.18f);
         for (int i = 0; i < tx.length; i++) {
             float bx = tx[i] * w;
             float th = h * 0.17f * tScale[i];
@@ -246,23 +257,24 @@ public class SkyView extends View {
             paint.setColor(trunk);
             paint.setStrokeWidth(Math.max(2f, th * 0.045f));
             canvas.drawLine(bx, by, bx + off * 0.45f, by - th * 0.32f, paint);
-            paint.setColor(canopyColor());
-            for (int k = 0; k < 3; k++) {
-                float f = k / 3f;
-                float tierBaseY = by - th * (0.22f + 0.24f * f);
-                float tierTopY = tierBaseY - th * 0.34f;
-                float half = th * (0.30f - 0.075f * k);
-                float cxTop = bx + off * (0.45f + 0.3f * f);
-                float cxBase = bx + off * (0.45f + 0.3f * Math.max(0f, f - 0.33f));
-                tier.reset();
-                tier.moveTo(cxTop, tierTopY);
-                tier.lineTo(cxBase - half, tierBaseY);
-                tier.lineTo(cxBase + half, tierBaseY);
-                tier.close();
-                canvas.drawPath(tier, paint);
-            }
+            float ccx = bx + off;
+            float ccy = by - th * 0.62f;
+            float r = th * 0.30f;
+            paint.setColor(canopy);
+            canvas.drawCircle(ccx, ccy, r, paint);
+            canvas.drawCircle(ccx - r * 0.75f, ccy + r * 0.30f, r * 0.62f, paint);
+            canvas.drawCircle(ccx + r * 0.75f, ccy + r * 0.30f, r * 0.62f, paint);
+            paint.setColor(crown);
+            canvas.drawCircle(ccx, ccy - r * 0.55f, r * 0.66f, paint);
         }
-        paint.setStrokeCap(Paint.Cap.BUTT);
+    }
+
+    /** Move each colour channel a fraction of the way toward white. */
+    private static int lighten(int c, float f) {
+        int r = (int) (((c >> 16) & 0xFF) + (255 - ((c >> 16) & 0xFF)) * f);
+        int g = (int) (((c >> 8) & 0xFF) + (255 - ((c >> 8) & 0xFF)) * f);
+        int b = (int) ((c & 0xFF) + (255 - (c & 0xFF)) * f);
+        return 0xFF000000 | (r << 16) | (g << 8) | b;
     }
 
     private int mountainFar() {
@@ -353,18 +365,17 @@ public class SkyView extends View {
 
     private void drawClouds(Canvas canvas, boolean night) {
         int count, alpha;
-        float speed;
         switch (weatherKind) {
-            case CLEAR: count = 2; alpha = 70; speed = 1f; break;
-            case PARTLY: count = 4; alpha = 130; speed = 1.5f; break;
-            case CLOUDY: count = 7; alpha = 200; speed = 2f; break;
+            case CLEAR: count = 2; alpha = 70; break;
+            case PARTLY: count = 4; alpha = 130; break;
+            case CLOUDY: count = 7; alpha = 200; break;
             case DRIZZLE:
             case RAIN:
-            case STORM: count = 6; alpha = 215; speed = 2.5f; break;
-            case SNOW: count = 5; alpha = 185; speed = 1.5f; break;
-            case WIND: count = 3; alpha = 110; speed = 9f; break;
+            case STORM: count = 6; alpha = 215; break;
+            case SNOW: count = 5; alpha = 185; break;
+            case WIND: count = 3; alpha = 110; break;
             case FOG: return; // fog draws its own bands
-            default: count = 2; alpha = 70; speed = 1f; break;
+            default: count = 2; alpha = 70; break;
         }
         int base = night ? 0xFF2A3450 : 0xFFFFFFFF;
         if (weatherKind == RAIN || weatherKind == STORM || weatherKind == DRIZZLE)
@@ -372,8 +383,11 @@ public class SkyView extends View {
         paint.setColor(base);
         paint.setAlpha(alpha);
         float r = h * 0.055f;
+        // drift follows the real wind speed (WindMath), not a fixed per-kind
+        // constant: a calm sky barely moves, a 40 km/h wind is ~16 px/s.
+        float drift = WindMath.cloudDriftPxPerFrame(windKmh);
         for (int i = 0; i < count; i++) {
-            cx[i] += speed;
+            cx[i] += drift;
             if (cx[i] - 200 * cs[i] > w) {
                 cx[i] = -200 * cs[i];
                 cy[i] = h * (0.06f + animRnd.nextFloat() * 0.30f);
@@ -440,7 +454,7 @@ public class SkyView extends View {
         paint.setAlpha(110);
         paint.setStrokeWidth(Math.max(2, w / 640));
         for (int i = 0; i < wx.length; i++) {
-            wx[i] += 26;
+            wx[i] += WindMath.windStreakPxPerFrame(windKmh);
             if (wx[i] > w + 140) {
                 wx[i] = -140;
                 wy[i] = animRnd.nextFloat() * h * 0.7f;

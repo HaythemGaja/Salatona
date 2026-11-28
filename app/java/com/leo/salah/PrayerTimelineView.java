@@ -211,7 +211,7 @@ public class PrayerTimelineView extends View {
             cv.drawText(PrayerCalc.formatTime(getContext(), millisToHour(nodeMs[i])), xs[i], timeY, textPaint);
             // forecast: tiny icon + temperature
             if (fcKind[i] >= 0 && fcTemp[i] != Integer.MIN_VALUE) {
-                String t = fcTemp[i] + "°";
+                String t = Lang.num(fcTemp[i] + "°").replace('-', '−');
                 textPaint.setTextAlign(Paint.Align.LEFT);
                 float tx = xs[i] - dp(6);
                 cv.drawText(t, tx, wxY, textPaint);
@@ -235,20 +235,25 @@ public class PrayerTimelineView extends View {
         float windY = feelsY + dp(16);
         float humY = windY + dp(16);
         if (fcFeels[i] != Integer.MIN_VALUE) {
-            cv.drawText("≈" + fcFeels[i] + "°", cx, feelsY, textPaint);
+            cv.drawText(Lang.num("≈" + fcFeels[i] + "°").replace('-', '−'), cx, feelsY, textPaint);
         }
         if (fcWind[i] >= 0) {
-            cv.drawText(fcWind[i] + WindMath.arrowFor(fcWindDir[i]), cx, windY, textPaint);
+            cv.drawText(Lang.num(String.valueOf(fcWind[i]))
+                    + WindMath.arrowFor(fcWindDir[i]), cx, windY, textPaint);
         }
         StringBuilder hb = new StringBuilder();
-        if (fcHum[i] >= 0) hb.append(fcHum[i]).append('%');
+        if (fcHum[i] >= 0) hb.append(Lang.num(String.valueOf(fcHum[i]))).append('%');
         if (fcPrecip[i] > 0) {
             if (hb.length() > 0) hb.append(" · ");
-            hb.append(fcPrecip[i] < 10
+            hb.append(Lang.num(fcPrecip[i] < 10
                     ? String.format(java.util.Locale.US, "%.1f", fcPrecip[i])
-                    : String.valueOf(Math.round(fcPrecip[i]))).append("mm");
+                    : String.valueOf(Math.round(fcPrecip[i])))).append("mm");
         }
-        if (hb.length() > 0) cv.drawText(hb.toString(), cx, humY, textPaint);
+        if (hb.length() > 0) {
+            String hum = hb.toString();
+            if (Lang.eastern()) hum = hum.replace('.', '٫'); // Arabic decimal separator
+            cv.drawText(hum, cx, humY, textPaint);
+        }
     }
 
     /** X of a timestamp, interpolated by real time within its segment. */

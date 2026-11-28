@@ -47,6 +47,7 @@ public class DashboardView extends LinearLayout {
     private float windKmh;
     private float windDirDeg = -1;
     private long lastWeatherMs;
+    private volatile Weather.Info lastInfo; // last fetched weather, for instant re-render on flip
     private long phaseStartMs;
 
     public int phasePrayer() { return phasePrayer; }
@@ -172,7 +173,6 @@ public class DashboardView extends LinearLayout {
     public void refreshDay() {
         Context c = ctx();
         Calendar cal = Calendar.getInstance();
-        currentDay = PrayerCalc.dayKey(cal);
         Prefs p = new Prefs(c);
 
         headerView.setText(Lang.t("🕌 Prayer times") + " - "
@@ -238,12 +238,22 @@ public class DashboardView extends LinearLayout {
         ramadanCard.setVisibility(ramadan ? View.VISIBLE : View.GONE);
 
         upcomingEvents = IslamicEvents.upcoming(c);
-        updateEventLine(System.currentTimeMillis());
-        updateFridayCard(c);
+        try { updateEventLine(System.currentTimeMillis()); } catch (Exception ignored) {}
+        try { updateFridayCard(c); } catch (Exception ignored) {}
 
         lastWeatherMs = 0; // refresh weather right away on day/city change
+        // re-render the cached weather + moon in the current language now:
+        // the next fetch is up to a minute away and must not leave the old
+        // language on screen after a flip or a day change
+        if (lastInfo != null) {
+            weatherView.setText(Lang.t(lastInfo.text));
+        }
         phaseNameView.setText(Lang.t(PrayerCalc.MOON_NAMES[PrayerCalc.moonPhase()]));
         moonView.invalidate();
+        // mark the day refreshed only once the whole refresh completed, so
+        // a failure mid-refresh retries on the next tick instead of leaving
+        // a half-refreshed day
+        currentDay = PrayerCalc.dayKey(cal);
     }
 
     /**
@@ -345,6 +355,7 @@ public class DashboardView extends LinearLayout {
         if (now - lastWeatherMs < 60_000) return;
         lastWeatherMs = now;
         Weather.refresh(ctx, info -> {
+            lastInfo = info;
             weatherKind = info.kind;
             windKmh = info.windKmh;
             windDirDeg = info.windDirDeg;
@@ -358,7 +369,12 @@ public class DashboardView extends LinearLayout {
         });
     }
 
-    /** Call every second. Handles clock, countdown, highlight flips and day rollover. */
+    /**
+     * Call every second. Handles clock, countdown, highlight flips and day
+     * rollover. Each section is guarded on its own: a failure in one (a
+     * bad event string, a weather hiccup) must never freeze the clock,
+     * the countdown or the rest of the screen for the next second.
+     */
     public void tick() {
         try {
             Calendar c = Calendar.getInstance();
@@ -371,8 +387,11 @@ public class DashboardView extends LinearLayout {
                 refreshDay();
                 return;
             }
-            clockView.setText(Lang.clock(new Date(), true));
+        } catch (Exception ignored) {}
 
+        try { clockView.setText(Lang.clock(new Date(), true)); } catch (Exception ignored) {}
+
+        try {
             Context ctx = ctx();
             long now = System.currentTimeMillis();
             PrayerCalc.NextPrayer np = PrayerCalc.next(ctx, now);
@@ -387,15 +406,24 @@ public class DashboardView extends LinearLayout {
             // next-prayer pill: "🕌 Isha in 00:32", plus the elapsed current prayer
             countdownView.setText(Lang.t("🕌 " + PrayerCalc.name(ctx, np.prayer)
                     + " in " + formatHM(np.atMillis - now)));
+        } catch (Exception ignored) {}
 
+        try {
+            long now = System.currentTimeMillis();
             updatePhase(now);
             elapsedView.setText(elapsedText());
             elapsedView.setTextColor(0xFFB0BEC5);
-            updateEventLine(now);
-            updateFridayCard(ctx);
+        } catch (Exception ignored) {}
 
-            updateWeather(ctx, now);
+        try { updateEventLine(System.currentTimeMillis()); } catch (Exception ignored) {}
+        try { updateFridayCard(ctx()); } catch (Exception ignored) {}
 
+        try { updateWeather(ctx(), System.currentTimeMillis()); } catch (Exception ignored) {}
+
+        try {
+            Context ctx = ctx();
+            long now = System.currentTimeMillis();
+            Calendar c = Calendar.getInstance();
             if (PrayerCalc.isRamadan(ctx) && todayTimes != null) {
                 long fajr = PrayerCalc.toMillis(todayTimes[0], c);
                 long maghrib = PrayerCalc.toMillis(todayTimes[4], c);

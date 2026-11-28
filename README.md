@@ -8,7 +8,34 @@ compass, tasbih counter, post-prayer duas, and a Ramadan Suhoor/Iftar card.
 - Package: `com.leo.salah` (upgrades existing installs in place)
 - Prayer times: on-device PrayTimes engine (no API key)
 - Weather: Open-Meteo hourly forecast (free, no API key)
-- Current source release: v2.5 (versionCode 34)
+- Current source release: v2.6 (versionCode 35)
+
+## What is new in 2.6
+
+Fixes from the first on-TV look at the v2.5 rotation:
+
+- The wind now moves at real wind speed: clouds drift from the actual
+  Open-Meteo wind (a calm sky barely moves, 40 km/h is ~16 px/s), tree
+  sway runs over seconds instead of about once a second, and wind
+  streaks scale with the wind too.
+- Trees are round puffy canopies with a lighter crown, and grass is
+  curved tapered blades that bend with the wind — no more stacked
+  triangles and straight sticks.
+- Digits follow the language everywhere, including the per-prayer
+  forecast temperatures, feels-like, wind, humidity and rain under the
+  timeline.
+- The ⚙ gear stays pinned to the top-left corner in both languages.
+- The dashboard re-renders every line (countdown, elapsed, event,
+  weather, moon) in the current language on every flip, and each
+  per-second section is guarded on its own so one bad line can never
+  freeze the rest of the screen. Root cause found by a diagnostic
+  build: Android rejects `Pattern.UNICODE_CHARACTER_CLASS` ("Unsupported
+  flags: 256"), so the first pattern-based translation in Arabic mode
+  threw every second and froze the countdown, event, weather and moon
+  lines in English. Patterns now use plain `\d` and translate()
+  normalises Eastern digits to Western before matching (the result is
+  re-localised afterwards), so the same strings translate on the box
+  exactly as they do in the headless tests.
 
 ## What is new in 2.5
 

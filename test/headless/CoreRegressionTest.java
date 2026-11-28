@@ -27,6 +27,27 @@ public class CoreRegressionTest {
                 "Countdown translates when digits are already Arabic");
         check(Lang.t("⏳ الظهر began ٠١:٠٥ ago").equals("⏳ بدأ الظهر منذ ٠١:٠٥"),
                 "Elapsed text translates");
+        // v2.6: the on-device fix — Android API 28 rejects
+        // UNICODE_CHARACTER_CLASS, so patterns use plain \d and translate()
+        // normalises Eastern digits first. These must pass WITHOUT the flag.
+        check(Lang.t("🌙 Islamic New Year · in 190 days").equals("🌙 رأس السنة الهجرية · بعد ١٩٠ أيام"),
+                "Event line translates with Eastern day count");
+        check(Lang.t("☀ 9°C · Clear").equals("☀ ٩°م · صافٍ"),
+                "Weather line translates with Eastern temperature");
+        check(Lang.t("🕌 Maghrib in 00:59").equals("🕌 المغرب بعد ٠٠:٥٩"),
+                "Countdown translates from Western digits");
+        check(Lang.t("in 38 days").equals("بعد ٣٨ أيام"),
+                "Day count translates");
+        check(Lang.t("Qibla is 123° clockwise from North\nFace East").equals(
+                "القبلة على ١٢٣° باتجاه عقارب الساعة من الشمال\nاتّجه نحو الشرق"),
+                "Qibla line translates with Eastern degrees");
+        // v2.6 reviewer blocker B1: the specific Suhoor/Iftar patterns must
+        // be tried before the generic "in HH:MM" pattern, or "Suhoor ends"
+        // and "Iftar" stay English on the Ramadan card
+        check(Lang.t("🌙 Suhoor ends ٠٤:١٢ · in ٠١:٠٥").equals("🌙 ينتهي السحور ٠٤:١٢ · بعد ٠١:٠٥"),
+                "Suhoor line translates with Eastern times");
+        check(Lang.t("🌙 Iftar ٠٥:٣٠ · in ٠٢:١٥").equals("🌙 الإفطار ٠٥:٣٠ · بعد ٠٢:١٥"),
+                "Iftar line translates with Eastern times");
         check(Lang.t("Expanded Ramadan mode").equals("وضع رمضان الموسّع"), "Ramadan translation");
         p.setDigits(2); Lang.init(c);
         check(Lang.num("١٢:٣٤ ۵۶").equals("12:34 56"), "Western digits override Arabic/Persian digits");
@@ -144,6 +165,19 @@ public class CoreRegressionTest {
         check(WindMath.swayAmp(0) == 0f, "No sway when calm");
         check(WindMath.swayAmp(30) > WindMath.swayAmp(10), "Sway grows with wind");
         check(WindMath.swaySpeed(30) > WindMath.swaySpeed(10), "Sway speeds up with wind");
+        check(WindMath.swaySpeed(40) < 0.30f, "Sway stays slow even in a gale (~3 s period)");
+        check(WindMath.swaySpeed(0) < 0.06f, "Calm sway is near-still");
+        // v2.6: cloud drift and wind streaks follow the real wind speed and
+        // are far slower than the old fixed per-kind speeds (9 px/frame)
+        check(WindMath.cloudDriftPxPerFrame(0) < 0.2f, "Calm clouds barely drift");
+        check(WindMath.cloudDriftPxPerFrame(10) > 0.5f
+                && WindMath.cloudDriftPxPerFrame(10) < 1.0f, "10 km/h breeze drifts ~0.7 px/frame");
+        check(WindMath.cloudDriftPxPerFrame(40) < 2.5f, "Cloud drift caps below old fixed speeds");
+        check(WindMath.cloudDriftPxPerFrame(40) > WindMath.cloudDriftPxPerFrame(10),
+                "Cloud drift grows with wind");
+        check(WindMath.windStreakPxPerFrame(10) < 26f, "Wind streaks slower than old fixed 26 px/frame");
+        check(WindMath.windStreakPxPerFrame(40) > WindMath.windStreakPxPerFrame(10),
+                "Wind streaks grow with wind");
         check(WindMath.arrowFor(270).equals("→"), "West wind arrow points east");
         check(WindMath.arrowFor(90).equals("←"), "East wind arrow points west");
         check(WindMath.arrowFor(0).equals("↓"), "North wind arrow points south");

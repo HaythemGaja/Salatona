@@ -192,6 +192,13 @@ public final class Lang {
     }
 
     private static String translate(String s) {
+        // Android's regex (API 28 on the Mi Box) rejects the Unicode
+        // character-class flag ("Unsupported flags: 256"), so
+        // the patterns below use plain \d — which only matches Western
+        // digits. Normalise Eastern/Persian digits to Western first so
+        // the patterns still match Arabic-mode input; t() re-localises
+        // the result with num() afterwards.
+        s = toWestern(s);
         String exact = M.get(s);
         if (exact != null) return exact;
 
@@ -213,16 +220,18 @@ public final class Lang {
             return "صوت " + prayerWord(m.group(1));
         if ((m = p("^🕌 (.+) in (\\d{1,2}:\\d{2})$", s)) != null)
             return "🕌 " + trOr(m.group(1), m.group(1)) + " بعد " + m.group(2);
+        // specific "· in …" lines BEFORE the generic one below, or the
+        // generic pattern swallows them and "Suhoor ends"/"Iftar" stay English
+        if ((m = p("^🌙 Suhoor ends (.+) · in (.+)$", s)) != null)
+            return "🌙 ينتهي السحور " + m.group(1) + " · بعد " + m.group(2);
+        if ((m = p("^🌙 Iftar (.+) · in (.+)$", s)) != null)
+            return "🌙 الإفطار " + m.group(1) + " · بعد " + m.group(2);
         if ((m = p("^(.+) in (\\d{1,2}:\\d{2})$", s)) != null)
             return trOr(m.group(1), m.group(1)) + " بعد " + m.group(2);
         if ((m = p("^⏳ (.+) began (.+) ago$", s)) != null)
             return "⏳ بدأ " + prayerWord(m.group(1)) + " منذ " + m.group(2);
         if ((m = p("^⏳ (.+) just started$", s)) != null)
             return "⏳ بدأ " + prayerWord(m.group(1)) + " للتو";
-        if ((m = p("^🌙 Suhoor ends (.+) · in (.+)$", s)) != null)
-            return "🌙 ينتهي السحور " + m.group(1) + " · بعد " + m.group(2);
-        if ((m = p("^🌙 Iftar (.+) · in (.+)$", s)) != null)
-            return "🌙 الإفطار " + m.group(1) + " · بعد " + m.group(2);
         if ((m = p("^Qibla is (\\d+)° clockwise from North\\nFace (.+)$", s)) != null)
             return "القبلة على " + m.group(1) + "° باتجاه عقارب الساعة من الشمال\nاتّجه نحو "
                     + trOr(m.group(2), m.group(2));
@@ -280,8 +289,24 @@ public final class Lang {
     }
 
     private static Matcher p(String regex, String s) {
-        Matcher m = Pattern.compile(regex, Pattern.UNICODE_CHARACTER_CLASS).matcher(s);
+        Matcher m = Pattern.compile(regex).matcher(s);
         return m.matches() ? m : null;
+    }
+
+    /** Eastern/Persian digits → Western, for regex matching (see translate). */
+    private static String toWestern(String s) {
+        if (s == null) return null;
+        StringBuilder b = null;
+        for (int i = 0; i < s.length(); i++) {
+            char c = s.charAt(i);
+            int n = c >= '٠' && c <= '٩' ? c - '٠'
+                    : c >= '۰' && c <= '۹' ? c - '۰' : -1;
+            if (n >= 0) {
+                if (b == null) b = new StringBuilder(s);
+                b.setCharAt(i, (char) ('0' + n));
+            }
+        }
+        return b == null ? s : b.toString();
     }
 
     private static String trOr(String s, String fallback) {

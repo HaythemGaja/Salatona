@@ -13,6 +13,22 @@ public final class WindMath {
 
     private WindMath() {}
 
+    /**
+     * Cloud drift in px per animation frame (~140 ms tick), from the real
+     * wind speed: a 10 km/h breeze moves a cloud ~4 px/s across the sky,
+     * 40 km/h ~16 px/s. Calm air still drifts a touch (0.15 px/frame).
+     * The old fixed per-kind speeds (up to 9 px/frame = 64 px/s) made
+     * clouds race across the screen faster than any real wind.
+     */
+    public static float cloudDriftPxPerFrame(float speedKmh) {
+        return Math.min(2.5f, 0.15f + Math.max(0f, speedKmh) * 0.057f);
+    }
+
+    /** Wind-streak speed in px per frame, from the real wind speed. */
+    public static float windStreakPxPerFrame(float speedKmh) {
+        return 6f + Math.max(0f, speedKmh) * 0.45f;
+    }
+
     /** Speed at which the lean/sway reach full strength. */
     private static final float FULL_KMH = 40f;
 
@@ -37,9 +53,13 @@ public final class WindMath {
         return (float) (Math.sin(towardRad) * leanAmount(speedKmh));
     }
 
-    /** Sway phase advance per animation frame (~140 ms tick). */
+    /**
+     * Sway phase advance per animation frame (~140 ms tick). Slow on
+     * purpose: a real tree sways over several seconds, not once a second.
+     * Calm air is a near-still 17 s period; a 40 km/h gale is ~3 s.
+     */
     public static float swaySpeed(float speedKmh) {
-        return 0.25f + leanAmount(speedKmh) * 1.6f;
+        return 0.05f + leanAmount(speedKmh) * 0.22f;
     }
 
     /** Sway amplitude as a fraction of the max lean offset, 0..1. */

@@ -93,6 +93,25 @@ public class CoreRegressionTest {
         check(WindMath.arrowFor(0).equals("↓"), "North wind arrow points south");
         check(WindMath.arrowFor(180).equals("↑"), "South wind arrow points north");
         check(WindMath.arrowFor(-1).equals(""), "Unknown direction: no arrow");
+        // v2.3: athan notification kept after the athan by default, persists
+        check(p.keepAthanNotif(), "Keep athan notification defaults on");
+        p.setKeepAthanNotif(false);
+        check(!new Prefs(c).keepAthanNotif(), "Keep athan notification switches off");
+        p.setKeepAthanNotif(true);
+        check(new Prefs(c).keepAthanNotif(), "Keep athan notification switches on");
+        // v2.3: stale athan delivery guard (device off / standby at prayer time)
+        long t0 = 1_700_000_000_000L;
+        check(AthanTiming.shouldPlayAthan(t0, t0), "Athan on time plays");
+        check(AthanTiming.shouldPlayAthan(t0, t0 - 60_000), "Athan delivered early plays");
+        check(AthanTiming.shouldPlayAthan(t0, t0 + 4 * 60_000), "Athan 4 min late plays");
+        check(AthanTiming.shouldPlayAthan(t0, t0 + AthanTiming.GRACE_MS),
+                "Athan exactly at the 5-minute grace still plays");
+        check(!AthanTiming.shouldPlayAthan(t0, t0 + AthanTiming.GRACE_MS + 1),
+                "Athan past the grace is skipped");
+        check(!AthanTiming.shouldPlayAthan(t0, t0 + 3 * 3_600_000L),
+                "Athan hours late (missed while off) is skipped");
+        check(!AthanTiming.shouldPlayAthan(0, t0), "Unknown schedule never plays");
+        check(!AthanTiming.shouldPlayAthan(-1, t0), "Missing schedule never plays");
         System.out.println(checks+" language, prayer-name and Ramadan regression checks passed");
     }
 }

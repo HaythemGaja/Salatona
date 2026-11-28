@@ -43,7 +43,17 @@ import java.util.Locale;
 public class AthanOverlayService extends Service {
 
     private static final String CHAN = "athan_chan";
-    private static final int NOTIF_ID = 41;
+    static final int NOTIF_ID = 41;
+
+    // notification state shared with AthanNotifReceiver: the user can ask
+    // to drop the notification (it then is not kept after the athan), and
+    // the receiver rebuilds the notification from the last title/text
+    private static volatile boolean notifDismissRequested;
+    private static volatile String lastNotifTitle;
+    private static volatile String lastNotifText;
+
+    /** AthanNotifReceiver: user tapped Dismiss on the athan notification. */
+    public static void requestNotifDismiss() { notifDismissRequested = true; }
 
     private WindowManager wm;
     private View overlay;
@@ -59,6 +69,8 @@ public class AthanOverlayService extends Service {
     private boolean test;
     private String kind; // null = athan, or "taraweeh" / "adhkar_morning" / "adhkar_evening"
     private boolean dismissed;
+    private boolean audioFinished; // athan audio played to completion
+    private String athanNotifTitle; // title for the kept notification
     private int prevVolume = -1;
     private boolean prevMuted;
     private boolean volumeCaptured;
@@ -66,10 +78,11 @@ public class AthanOverlayService extends Service {
     private TextView statusView;
     private Runnable fadeRunnable; // athan fade-in stepper, null when idle
 
-    // other apps' media paused for this athan (auto) or by the overlay
-    // button (manual); resumed exactly, never anything we did not pause
+    // other apps' media paused automatically for this athan; resumed
+    // exactly, never anything we did not pause. Media paused by hand (the
+    // overlay button / the athan notification) lives in MediaSessions so
+    // it can still be resumed from the kept notification afterwards.
     private final List<MediaController> autoPaused = new ArrayList<>();
-    private MediaController manualPaused;
     private Button mediaBtn;
 
     private final Runnable failsafe = this::finishAll;
@@ -110,6 +123,8 @@ public class AthanOverlayService extends Service {
         }
         teardownPlayback(); // a previous alert is replaced by the new one
         dismissed = false;
+        audioFinished = false;
+        notifDismissRequested = false;
         prayerIdx = intent != null ? intent.getIntExtra("prayer", 3) : 3;
         pre = intent != null && intent.getBooleanExtra("pre", false);
         test = intent != null && intent.getBooleanExtra("test", false);
@@ -133,6 +148,7 @@ public class AthanOverlayService extends Service {
         String name = PrayerCalc.name(this, prayerIdx);
         String title = (test ? Lang.t("Test · ") : "")
                 + (pre ? Lang.t(name + " soon") : Lang.t(name + " Athan"));
+        athanNotifTitle = title;
         startForeground(NOTIF_ID, buildNotif(title,
                 Lang.t(pre ? "Prayer begins shortly" : "Tap Dismiss on screen to stop")));
 
@@ -633,16 +649,17 @@ public class AthanOverlayService extends Service {
                 } catch (Exception ignored) {}
                 return;
             }
-            if (manualPaused != null) {
-                MediaSessions.play(manualPaused);
-                manualPaused = null;
+            MediaController manual = MediaSessions.manualPaused();
+            if (manual != null) {
+                MediaSessions.play(manual);
+                MediaSessions.setManualPaused(null);
             } else {
                 List<MediaController> playing = MediaSessions.playingOthers(this);
                 // skip anything the auto-pause already stopped for this athan
                 playing.removeAll(autoPaused);
                 if (!playing.isEmpty()) {
-                    manualPaused = playing.get(0);
-                    MediaSessions.pause(manualPaused);
+                    MediaSessions.setManualPaused(playing.get(0));
+                    MediaSessions.pause(playing.get(0));
                 }
             }
             updateMediaButton();
@@ -651,11 +668,13 @@ public class AthanOverlayService extends Service {
 
     private void updateMediaButton() {
         if (mediaBtn != null) {
-            mediaBtn.setText(Lang.t(manualPaused != null ? "Resume media" : "Pause media"));
+            mediaBtn.setText(Lang.t(MediaSessions.hasManualPaused()
+                    ? "Resume media" : "Pause media"));
         }
     }
 
     private void onAudioDone() {
+        audioFinished = true;
         handler.removeCallbacks(failsafe);
         stopFade();
         releasePlayer();
@@ -718,7 +737,8 @@ public class AthanOverlayService extends Service {
         releasePlayer();
         restoreVolume();
         resumeAutoPaused();
-        manualPaused = null;
+        // a manual pause is NOT forgotten here: the kept athan notification
+        // must still be able to resume it after this service is gone
         mediaBtn = null;
         if (overlay != null && wm != null) {
             try { wm.removeView(overlay); } catch (Exception ignored) {}
@@ -743,7 +763,26 @@ public class AthanOverlayService extends Service {
 
     private void finishAll() {
         handler.removeCallbacksAndMessages(null);
+        // Manual fallback: when the athan itself played to the end, the
+        // notification can stay behind (setting, default on) as a plain,
+        // swipe-dismissible notification whose Pause/Resume media actions
+        // keep working. A dismissed athan, a pre-reminder or a gentle
+        // reminder never leaves one behind.
+        boolean keep = false;
+        try {
+            keep = audioFinished && !pre && kind == null && !notifDismissRequested
+                    && new Prefs(this).keepAthanNotif();
+        } catch (Exception ignored) {}
         try { stopForeground(true); } catch (Exception ignored) {}
+        if (keep) {
+            try {
+                NotificationManager nm = (NotificationManager)
+                        getSystemService(NOTIFICATION_SERVICE);
+                if (nm != null) nm.notify(NOTIF_ID, buildMediaNotif(this,
+                        athanNotifTitle != null ? athanNotifTitle : lastNotifTitle,
+                        Lang.t("Pause or resume other apps' media")));
+            } catch (Exception ignored) {}
+        }
         try {
             if (wakeLock != null && wakeLock.isHeld()) wakeLock.release();
         } catch (Exception ignored) {}
@@ -763,16 +802,51 @@ public class AthanOverlayService extends Service {
     public IBinder onBind(Intent intent) { return null; }
 
     private Notification buildNotif(String title, String text) {
-        Intent stop = new Intent(this, AthanOverlayService.class).setAction("stop");
-        PendingIntent pi = PendingIntent.getService(this, 7, stop,
+        lastNotifTitle = title;
+        lastNotifText = text;
+        return buildMediaNotif(this, title, text);
+    }
+
+    /** Rebuild with the last title/text (AthanNotifReceiver label refresh). */
+    static Notification buildMediaNotif(Context ctx) {
+        return buildMediaNotif(ctx,
+                lastNotifTitle != null ? lastNotifTitle : Lang.t("Athan"),
+                lastNotifText != null ? lastNotifText
+                        : Lang.t("Pause or resume other apps' media"));
+    }
+
+    /**
+     * The athan notification. Its actions are the manual media fallback:
+     * Pause/Resume media works with or without the overlay and never
+     * touches the athan audio; Dismiss drops the notification itself
+     * (also without touching the audio or the schedule).
+     */
+    static Notification buildMediaNotif(Context ctx, String title, String text) {
+        if (title == null) title = Lang.t("Athan");
+        if (text == null) text = Lang.t("Pause or resume other apps' media");
+        Intent open = new Intent(ctx, MainActivity.class);
+        PendingIntent content = PendingIntent.getActivity(ctx, 6, open,
                 PendingIntent.FLAG_UPDATE_CURRENT | PendingIntent.FLAG_IMMUTABLE);
-        Notification.Builder b = new Notification.Builder(this)
+        Intent toggle = new Intent(ctx, AthanNotifReceiver.class)
+                .setAction(AthanNotifReceiver.ACTION_TOGGLE_MEDIA);
+        PendingIntent togglePi = PendingIntent.getBroadcast(ctx, 8, toggle,
+                PendingIntent.FLAG_UPDATE_CURRENT | PendingIntent.FLAG_IMMUTABLE);
+        Intent dismiss = new Intent(ctx, AthanNotifReceiver.class)
+                .setAction(AthanNotifReceiver.ACTION_DISMISS);
+        PendingIntent dismissPi = PendingIntent.getBroadcast(ctx, 9, dismiss,
+                PendingIntent.FLAG_UPDATE_CURRENT | PendingIntent.FLAG_IMMUTABLE);
+        Notification.Builder b = new Notification.Builder(ctx)
                 .setContentTitle(title)
                 .setContentText(text)
+                .setContentIntent(content)
                 .setSmallIcon(android.R.drawable.ic_lock_idle_alarm)
                 .addAction(new Notification.Action.Builder(
+                        android.R.drawable.ic_media_pause,
+                        Lang.t(MediaSessions.hasManualPaused()
+                                ? "Resume media" : "Pause media"), togglePi).build())
+                .addAction(new Notification.Action.Builder(
                         android.R.drawable.ic_menu_close_clear_cancel,
-                        Lang.t("Dismiss"), pi).build());
+                        Lang.t("Dismiss"), dismissPi).build());
         if (Build.VERSION.SDK_INT >= 26) b.setChannelId(CHAN);
         return b.build();
     }

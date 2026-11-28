@@ -110,6 +110,12 @@ public class Prefs {
         s.edit().putBoolean("pause_media_athan", b).apply();
     }
 
+    // ---- athan notification kept after the athan (manual media fallback) ----
+    public boolean keepAthanNotif() { return s.getBoolean("keep_athan_notif", true); }
+    public void setKeepAthanNotif(boolean b) {
+        s.edit().putBoolean("keep_athan_notif", b).apply();
+    }
+
     public String scheduledDay() { return s.getString("scheduled_day", ""); }
     public void setScheduledDay(String d) { s.edit().putString("scheduled_day", d).apply(); }
 

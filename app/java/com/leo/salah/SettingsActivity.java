@@ -493,6 +493,9 @@ public class SettingsActivity extends BaseActivity {
                 v -> p.setQuietMin(new int[]{0, 10, 15, 20, 30}[v]));
         choiceRow("Athan popup style", new String[]{"Full screen", "Top banner"},
                 p::overlayStyle, v -> p.setOverlayStyle(v));
+        switchRow("🔔 Keep athan notification after athan", p::keepAthanNotif,
+                p::setKeepAthanNotif);
+        note("After the athan ends, its notification stays (swipe it away any time) so the Pause/Resume media buttons on it remain as a manual fallback.");
 
         sub("OTHER APPS");
         mediaPauseRow();

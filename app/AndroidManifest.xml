@@ -92,6 +92,10 @@
 
         <receiver android:name=".AthanAlarmReceiver" android:exported="false" />
 
+        <!-- athan notification actions (pause/resume media, dismiss);
+             only ever fired by this app's own notification PendingIntents -->
+        <receiver android:name=".AthanNotifReceiver" android:exported="false" />
+
         <receiver android:name=".BootReceiver" android:exported="true">
             <intent-filter>
                 <action android:name="android.intent.action.BOOT_COMPLETED" />

@@ -277,6 +277,55 @@ public class DashboardView extends LinearLayout {
                 ? Math.max(0f, Math.min(1f, (now - start) / (float) span)) : 0f;
     }
 
+    /**
+     * The pill's main line rotates every ~4 s between: (a) the next prayer
+     * countdown, (b) the prayer after next (name + time), (c) the next
+     * Islamic event, when one exists. Slots with no data are skipped. Only
+     * the text changes — the pill's views and layout never do, so its size
+     * is constant. Driven by tick(): rotation runs only while a host is
+     * ticking the dashboard, no extra timer.
+     */
+    private void updatePill(Context ctx, PrayerCalc.NextPrayer np, long now) {
+        String[] slots = new String[3];
+        int n = 0;
+        // (a) next prayer countdown
+        slots[n++] = Lang.t("🕌 " + PrayerCalc.name(ctx, np.prayer)
+                + " in " + formatHM(np.atMillis - now));
+        // (b) the prayer after next
+        try {
+            if (todayTimes != null) {
+                Calendar cc = Calendar.getInstance();
+                long ishaToday = PrayerCalc.toMillis(
+                        todayTimes[PrayerCalc.TIME_IDX[4]], cc);
+                int afterIdx;
+                double afterTime;
+                if (np.prayer < 4 && np.atMillis <= ishaToday) {
+                    afterIdx = np.prayer + 1;
+                    afterTime = todayTimes[PrayerCalc.TIME_IDX[afterIdx]];
+                } else if (np.atMillis <= ishaToday) {
+                    afterIdx = 0; // next is Isha; after it, tomorrow's Fajr
+                    afterTime = tomorrowFajrTime;
+                } else {
+                    Calendar tm = (Calendar) cc.clone();
+                    tm.add(Calendar.DATE, 1);
+                    double[] tt = PrayerCalc.timesFor(ctx, tm.get(Calendar.YEAR),
+                            tm.get(Calendar.MONTH) + 1, tm.get(Calendar.DAY_OF_MONTH));
+                    afterIdx = 1; // next is tomorrow's Fajr; then its Dhuhr
+                    afterTime = tt[PrayerCalc.TIME_IDX[1]];
+                }
+                slots[n++] = "🕌 " + PrayerCalc.name(ctx, afterIdx) + " · "
+                        + PrayerCalc.formatTime(ctx, afterTime);
+            }
+        } catch (Exception ignored) {}
+        // (c) next Islamic event
+        try {
+            IslamicEvents.Upcoming ev = IslamicEvents.next(ctx);
+            if (ev != null) slots[n++] = IslamicEvents.displayText(ev, ctx);
+        } catch (Exception ignored) {}
+
+        countdownView.setText(slots[(int) ((now / 4000) % n)]);
+    }
+
     /** "⏳ Dhuhr began 01:05 ago" — from the phase computed by updatePhase(). */
     private String elapsedText() {
         long mins = (System.currentTimeMillis() - phaseStartMs) / 60000;
@@ -366,11 +415,10 @@ public class DashboardView extends LinearLayout {
             }
             timeline.setNow(now, next6);
 
-            // next-prayer pill: "🕌 Isha in 00:32", plus the elapsed current prayer
-            countdownView.setText(Lang.t("🕌 " + PrayerCalc.name(ctx, np.prayer)
-                    + " in " + formatHM(np.atMillis - now)));
-
+            // next-event pill: main line rotates (see updatePill), second
+            // line always shows the elapsed current prayer
             updatePhase(now);
+            updatePill(ctx, np, now);
             elapsedView.setText(elapsedText());
             elapsedView.setTextColor(0xFFB0BEC5);
             updateFridayCard(ctx);

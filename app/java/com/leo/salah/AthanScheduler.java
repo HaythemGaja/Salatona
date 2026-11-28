@@ -19,14 +19,14 @@ public class AthanScheduler {
         // clear previous (2 days x 5 prayers x {athan, pre})
         for (int d = 0; d < 2; d++)
             for (int i = 0; i < 5; i++) {
-                am.cancel(pending(ctx, d * 20 + i * 2, i, false));
-                am.cancel(pending(ctx, d * 20 + i * 2 + 1, i, true));
+                am.cancel(pending(ctx, d * 20 + i * 2, i, false, 0));
+                am.cancel(pending(ctx, d * 20 + i * 2 + 1, i, true, 0));
             }
         // clear gentle reminders (taraweeh + adhkar, 2 days)
         for (int d = 0; d < 2; d++) {
-            am.cancel(gentlePending(ctx, 200 + d, "taraweeh"));
-            am.cancel(gentlePending(ctx, 210 + d, "adhkar_morning"));
-            am.cancel(gentlePending(ctx, 220 + d, "adhkar_evening"));
+            am.cancel(gentlePending(ctx, 200 + d, "taraweeh", 0));
+            am.cancel(gentlePending(ctx, 210 + d, "adhkar_morning", 0));
+            am.cancel(gentlePending(ctx, 220 + d, "adhkar_evening", 0));
         }
 
         long now = System.currentTimeMillis();
@@ -49,12 +49,14 @@ public class AthanScheduler {
                 // athan itself goes through setAlarmClock: the strongest alarm
                 // type — it fires on time even in deep Doze, which is what was
                 // delaying the call on some nights.
-                setExact(am, at, pending(ctx, dayOffset * 20 + i * 2, i, false),
+                setExact(am, at, pending(ctx, dayOffset * 20 + i * 2, i, false, at),
                         true, ctx);
             }
             int pre = p.preMin();
             if (pre > 0 && at - pre * 60_000L > now + 30_000) {
-                setExact(am, at - pre * 60_000L, pending(ctx, dayOffset * 20 + i * 2 + 1, i, true),
+                setExact(am, at - pre * 60_000L,
+                        pending(ctx, dayOffset * 20 + i * 2 + 1, i, true,
+                                at - pre * 60_000L),
                         false, ctx);
             }
         }
@@ -66,7 +68,7 @@ public class AthanScheduler {
             long isha = PrayerCalc.toMillis(t[PrayerCalc.TIME_IDX[4]], day);
             long at = isha + 20 * 60_000L;
             if (at > now + 30_000)
-                setExact(am, at, gentlePending(ctx, 200 + dayOffset, "taraweeh"),
+                setExact(am, at, gentlePending(ctx, 200 + dayOffset, "taraweeh", at),
                         false, ctx);
         }
     }
@@ -87,19 +89,25 @@ public class AthanScheduler {
         }
     }
 
-    private static PendingIntent gentlePending(Context ctx, int req, String kind) {
+    private static PendingIntent gentlePending(Context ctx, int req, String kind,
+                                               long whenMs) {
         Intent in = new Intent(ctx, AthanAlarmReceiver.class);
         in.setAction("com.leo.salah.GENTLE_" + req);
         in.putExtra("kind", kind);
+        // scheduled delivery time: the receiver skips stale deliveries
+        // (device was off / in standby through the prayer time)
+        in.putExtra("when", whenMs);
         return PendingIntent.getBroadcast(ctx, req, in,
                 PendingIntent.FLAG_UPDATE_CURRENT | PendingIntent.FLAG_IMMUTABLE);
     }
 
-    private static PendingIntent pending(Context ctx, int req, int prayer, boolean pre) {
+    private static PendingIntent pending(Context ctx, int req, int prayer, boolean pre,
+                                         long whenMs) {
         Intent in = new Intent(ctx, AthanAlarmReceiver.class);
         in.setAction("com.leo.salah.ATHAN_" + req);
         in.putExtra("prayer", prayer);
         in.putExtra("pre", pre);
+        in.putExtra("when", whenMs);
         return PendingIntent.getBroadcast(ctx, req, in,
                 PendingIntent.FLAG_UPDATE_CURRENT | PendingIntent.FLAG_IMMUTABLE);
     }

@@ -81,4 +81,46 @@ public class MediaSessions {
     public static void play(MediaController c) {
         try { c.getTransportControls().play(); } catch (Exception ignored) {}
     }
+
+    // ---- shared manual pause (overlay button + athan notification) ----
+    // Static so the state survives the overlay service stopping: the kept
+    // athan notification can still resume exactly what was paused by hand.
+
+    private static MediaController manualPaused;
+
+    /** The session paused by hand via the overlay button or notification. */
+    public static MediaController manualPaused() { return manualPaused; }
+
+    public static void setManualPaused(MediaController c) { manualPaused = c; }
+
+    /** True when the manual toggle should offer "Resume media". */
+    public static boolean hasManualPaused() {
+        return manualPaused != null && !isPlaying(manualPaused);
+    }
+
+    /**
+     * Manual toggle used by the athan notification: resume the session we
+     * paused by hand, or pause the first other app that is playing now.
+     * Returns true if a session is paused by hand after the call.
+     * Fail-open: without notification access nothing happens.
+     */
+    public static boolean toggleManualPause(Context ctx) {
+        try {
+            if (!accessGranted(ctx)) return hasManualPaused();
+            if (manualPaused != null) {
+                play(manualPaused);
+                manualPaused = null;
+                return false;
+            }
+            List<MediaController> playing = playingOthers(ctx);
+            if (!playing.isEmpty()) {
+                manualPaused = playing.get(0);
+                pause(manualPaused);
+                return true;
+            }
+            return false;
+        } catch (Exception e) {
+            return hasManualPaused();
+        }
+    }
 }

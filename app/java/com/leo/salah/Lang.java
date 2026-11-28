@@ -334,6 +334,11 @@ public final class Lang {
         put("OTHER APPS", "التطبيقات الأخرى");
         put("Pauses music and video in other apps while the athan plays, then resumes them. Needs notification access.",
                 "يوقف الموسيقى والفيديو في التطبيقات الأخرى أثناء الأذان ثم يستأنفها. يتطلب إذن الوصول إلى الإشعارات.");
+        put("Keep athan notification after athan", "إبقاء إشعار الأذان بعد الأذان");
+        put("After the athan ends, its notification stays (swipe it away any time) so the Pause/Resume media buttons on it remain as a manual fallback.",
+                "بعد انتهاء الأذان يبقى إشعاره (يمكنك إزالته بالسحب في أي وقت) لتبقى أزرار إيقاف/استئناف الوسائط عليه وسيلة احتياطية يدوية.");
+        put("Pause or resume other apps' media", "إيقاف أو استئناف وسائط التطبيقات الأخرى");
+        put("Notification access needed", "يلزم إذن الوصول إلى الإشعارات");
         put("Taraweeh reminder (in Ramadan)", "تذكير التراويح (في رمضان)");
         put("Qibla compass", "بوصلة القبلة");
         put("Duas", "الأدعية");

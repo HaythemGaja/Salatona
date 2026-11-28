@@ -40,12 +40,16 @@ public class SkyView extends View {
     private float[] cx, cy, cs;           // clouds (x, y, scale)
     private float[] dx, dy, ds;           // rain/snow drops (x, y, speed)
     private float[] wx, wy;               // wind streaks
+    private float[] tx, tScale, tPhase;   // trees (x fraction, scale, sway phase)
+    private float[] gx, gH, gPhase;       // grass blades (x fraction, height, phase)
     private Path farMountains, nearMountains;
     private int w, h;
 
     private int prayer = 4;               // current prayer 0..4
     private float progress;               // 0..1 through the prayer period
     private int weatherKind = CLEAR;
+    private float windKmh;                // current wind speed (for tree/grass lean)
+    private float windDirDeg = -1;        // direction wind comes FROM; -1 unknown
     private int flash;                    // lightning frames remaining
     private long frame;                   // animation frame counter
     private final Random animRnd = new Random();
@@ -64,6 +68,19 @@ public class SkyView extends View {
     public void setWeatherKind(int kind) {
         if (kind != weatherKind) {
             weatherKind = kind;
+            invalidate();
+        }
+    }
+
+    /**
+     * Current wind for the tree/grass scene: speed in km/h and the direction
+     * it comes FROM in degrees (-1 = unknown, trees then lean with the sway
+     * only). Trees lean the way the wind blows toward.
+     */
+    public void setWind(float kmh, float dirFromDeg) {
+        if (Math.abs(kmh - windKmh) > 0.5f || Math.abs(dirFromDeg - windDirDeg) > 1f) {
+            windKmh = kmh;
+            windDirDeg = dirFromDeg;
             invalidate();
         }
     }
@@ -96,6 +113,19 @@ public class SkyView extends View {
         }
         farMountains = ridge(rnd, h * 0.74f, h * 0.10f, 7);
         nearMountains = ridge(new Random(99), h * 0.84f, h * 0.12f, 5);
+        Random veg = new Random(7);
+        tx = new float[7]; tScale = new float[7]; tPhase = new float[7];
+        for (int i = 0; i < tx.length; i++) {
+            tx[i] = 0.04f + veg.nextFloat() * 0.92f;
+            tScale[i] = 0.7f + veg.nextFloat() * 0.6f;
+            tPhase[i] = veg.nextFloat() * 6.28f;
+        }
+        gx = new float[70]; gH = new float[70]; gPhase = new float[70];
+        for (int i = 0; i < gx.length; i++) {
+            gx[i] = veg.nextFloat();
+            gH[i] = 0.6f + veg.nextFloat() * 0.8f;
+            gPhase[i] = veg.nextFloat() * 6.28f;
+        }
     }
 
     private void resetDrop(int i, Random rnd, boolean anywhere) {
@@ -135,6 +165,7 @@ public class SkyView extends View {
         }
         drawClouds(canvas, night);
         mountains(canvas, mountainFar(), mountainNear());
+        drawTreesGrass(canvas);
         switch (weatherKind) {
             case DRIZZLE: drawRain(canvas, 40, 10, false); break;
             case RAIN: drawRain(canvas, 90, 22, false); break;
@@ -150,7 +181,88 @@ public class SkyView extends View {
     private boolean animated() {
         return weatherKind == DRIZZLE || weatherKind == RAIN
                 || weatherKind == STORM || weatherKind == SNOW
-                || weatherKind == FOG || weatherKind == WIND;
+                || weatherKind == FOG || weatherKind == WIND
+                || windKmh >= 3f; // trees and grass sway in any real wind
+    }
+
+    // ---------------- trees & grass (wind) ----------------
+
+    private int canopyColor() {
+        switch (prayer) {
+            case 1: return 0xFF2F6B3C;
+            case 2: return 0xFF2A5A34;
+            case 0: return 0xFF1C3524;
+            case 3: return 0xFF16281C;
+            default: return 0xFF0E2416;
+        }
+    }
+
+    private int grassColor() {
+        switch (prayer) {
+            case 1: return 0xFF3E7D46;
+            case 2: return 0xFF386E3E;
+            case 0: return 0xFF24422C;
+            case 3: return 0xFF1D3323;
+            default: return 0xFF14301D;
+        }
+    }
+
+    /**
+     * Trees and grass along the bottom foreground. Both lean the way the
+     * wind blows toward: the sideways lean comes from the wind's east-west
+     * component (WindMath.leanX), and each plant sways around that lean
+     * with a speed/amplitude that grow with the wind speed. Calm air =
+     * upright and still.
+     */
+    private void drawTreesGrass(Canvas canvas) {
+        if (tx == null || gx == null) return;
+        float lean = WindMath.leanX(windKmh, windDirDeg);
+        float phase = frame * WindMath.swaySpeed(windKmh);
+        float amp = WindMath.swayAmp(windKmh);
+        float ground = h * 0.995f;
+
+        // grass: thin blades rooted near the bottom edge
+        paint.setColor(grassColor());
+        paint.setStrokeCap(Paint.Cap.ROUND);
+        paint.setStrokeWidth(Math.max(2f, h * 0.004f));
+        for (int i = 0; i < gx.length; i++) {
+            float bx = gx[i] * w;
+            float by = ground - (i % 5) * h * 0.004f;
+            float bh = h * 0.045f * gH[i];
+            float sway = (float) Math.sin(phase + gPhase[i]) * amp * 0.45f;
+            float tipX = bx + (lean + sway) * bh * 1.1f;
+            canvas.drawLine(bx, by, tipX, by - bh, paint);
+        }
+
+        // trees: trunk + three stacked pine tiers, tops pushed by the wind
+        int trunk = prayer == 4 ? 0xFF0B0E14 : 0xFF3A2A20;
+        Path tier = new Path();
+        for (int i = 0; i < tx.length; i++) {
+            float bx = tx[i] * w;
+            float th = h * 0.17f * tScale[i];
+            float by = ground - (i % 3) * h * 0.01f;
+            float sway = (float) Math.sin(phase * 0.8f + tPhase[i]) * amp * 0.3f;
+            float off = (lean + sway) * 0.38f * th;
+            paint.setColor(trunk);
+            paint.setStrokeWidth(Math.max(2f, th * 0.045f));
+            canvas.drawLine(bx, by, bx + off * 0.45f, by - th * 0.32f, paint);
+            paint.setColor(canopyColor());
+            for (int k = 0; k < 3; k++) {
+                float f = k / 3f;
+                float tierBaseY = by - th * (0.22f + 0.24f * f);
+                float tierTopY = tierBaseY - th * 0.34f;
+                float half = th * (0.30f - 0.075f * k);
+                float cxTop = bx + off * (0.45f + 0.3f * f);
+                float cxBase = bx + off * (0.45f + 0.3f * Math.max(0f, f - 0.33f));
+                tier.reset();
+                tier.moveTo(cxTop, tierTopY);
+                tier.lineTo(cxBase - half, tierBaseY);
+                tier.lineTo(cxBase + half, tierBaseY);
+                tier.close();
+                canvas.drawPath(tier, paint);
+            }
+        }
+        paint.setStrokeCap(Paint.Cap.BUTT);
     }
 
     private int mountainFar() {

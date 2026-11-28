@@ -13,6 +13,7 @@ import android.media.AudioAttributes;
 import android.media.AudioFocusRequest;
 import android.media.AudioManager;
 import android.media.MediaPlayer;
+import android.media.session.MediaController;
 import android.net.Uri;
 import android.os.Build;
 import android.os.Handler;
@@ -31,6 +32,8 @@ import android.widget.LinearLayout;
 import android.widget.TextView;
 import android.widget.Toast;
 
+import java.util.ArrayList;
+import java.util.List;
 import java.util.Locale;
 
 /**
@@ -62,6 +65,12 @@ public class AthanOverlayService extends Service {
     private boolean quietActive;
     private TextView statusView;
     private Runnable fadeRunnable; // athan fade-in stepper, null when idle
+
+    // other apps' media paused for this athan (auto) or by the overlay
+    // button (manual); resumed exactly, never anything we did not pause
+    private final List<MediaController> autoPaused = new ArrayList<>();
+    private MediaController manualPaused;
+    private Button mediaBtn;
 
     private final Runnable failsafe = this::finishAll;
     private final Runnable pulse = new Runnable() {
@@ -131,6 +140,7 @@ public class AthanOverlayService extends Service {
             showOverlay(name);
         }
         playAlert(name);
+        if (!pre) pauseOtherMedia();
         handler.postDelayed(failsafe, 6 * 60 * 1000L); // hard failsafe
         handler.post(pulse);
         return START_NOT_STICKY;
@@ -221,7 +231,17 @@ public class AthanOverlayService extends Service {
         btnRow.setGravity(Gravity.CENTER);
         Ui.margin(btnRow, 0, dp(28), 0, 0);
 
+        // pause/resume other apps' media without touching the athan itself
+        mediaBtn = Ui.bigButton(this, Lang.t("Pause media"));
+        mediaBtn.setOnClickListener(v -> onMediaButton());
+        btnRow.addView(mediaBtn);
+
         Button dismissBtn = Ui.bigButton(this, Lang.t("Dismiss"));
+        LinearLayout.LayoutParams dlp = new LinearLayout.LayoutParams(
+                LinearLayout.LayoutParams.WRAP_CONTENT,
+                LinearLayout.LayoutParams.WRAP_CONTENT);
+        dlp.leftMargin = dp(16);
+        dismissBtn.setLayoutParams(dlp);
         dismissBtn.setOnClickListener(v -> dismiss());
         btnRow.addView(dismissBtn);
         card.addView(btnRow);
@@ -390,13 +410,7 @@ public class AthanOverlayService extends Service {
                 mp.setDataSource(afd.getFileDescriptor(), afd.getStartOffset(), afd.getLength());
                 afd.close();
             }
-            if (Build.VERSION.SDK_INT >= 26) {
-                mp.setAudioAttributes(new AudioAttributes.Builder()
-                        .setUsage(AudioAttributes.USAGE_ALARM)
-                        .setContentType(AudioAttributes.CONTENT_TYPE_MUSIC).build());
-            } else {
-                mp.setAudioStreamType(AudioManager.STREAM_MUSIC);
-            }
+            mp.setAudioAttributes(alarmAttributes());
             applyAthanVolume();
             mp.prepare();
             mp.setOnCompletionListener(m -> onAudioDone());
@@ -407,6 +421,7 @@ public class AthanOverlayService extends Service {
             // custom file unreadable -> fall back to bundled voice 1
             try {
                 mp.reset();
+                mp.setAudioAttributes(alarmAttributes());
                 AssetFileDescriptor afd = getResources().openRawResourceFd(R.raw.athan_voice1);
                 mp.setDataSource(afd.getFileDescriptor(), afd.getStartOffset(), afd.getLength());
                 afd.close();
@@ -466,15 +481,30 @@ public class AthanOverlayService extends Service {
         } catch (Exception e) { onAudioDone(); }
     }
 
+    /** The athan always plays as an alarm: attributes used by player + focus. */
+    private static AudioAttributes alarmAttributes() {
+        return new AudioAttributes.Builder()
+                .setUsage(AudioAttributes.USAGE_ALARM)
+                .setContentType(AudioAttributes.CONTENT_TYPE_MUSIC)
+                .build();
+    }
+
     private void requestFocus() {
         try {
             audioManager = (AudioManager) getSystemService(AUDIO_SERVICE);
-            if (Build.VERSION.SDK_INT >= 26 && audioManager != null) {
-                focusRequest = new AudioFocusRequest.Builder(AudioManager.AUDIOFOCUS_GAIN_TRANSIENT)
+            if (audioManager == null) return;
+            if (Build.VERSION.SDK_INT >= 26) {
+                // EXCLUSIVE: other apps must pause for the athan, not duck
+                // under it or keep playing alongside.
+                focusRequest = new AudioFocusRequest.Builder(
+                        AudioManager.AUDIOFOCUS_GAIN_TRANSIENT_EXCLUSIVE)
                         .setAudioAttributes(new AudioAttributes.Builder()
                                 .setUsage(AudioAttributes.USAGE_ALARM).build())
                         .build();
                 audioManager.requestAudioFocus(focusRequest);
+            } else {
+                audioManager.requestAudioFocus(null, AudioManager.STREAM_ALARM,
+                        AudioManager.AUDIOFOCUS_GAIN_TRANSIENT);
             }
         } catch (Exception ignored) {}
     }
@@ -483,11 +513,11 @@ public class AthanOverlayService extends Service {
         try {
             int want = athanTargetVolume();
             // Some TV firmwares keep the stream muted even when its volume is raised.
-            if (audioManager.isStreamMute(AudioManager.STREAM_MUSIC))
-                audioManager.adjustStreamVolume(AudioManager.STREAM_MUSIC,
+            if (audioManager.isStreamMute(AudioManager.STREAM_ALARM))
+                audioManager.adjustStreamVolume(AudioManager.STREAM_ALARM,
                         AudioManager.ADJUST_UNMUTE, 0);
             if (want != prevVolume)
-                audioManager.setStreamVolume(AudioManager.STREAM_MUSIC, want, 0);
+                audioManager.setStreamVolume(AudioManager.STREAM_ALARM, want, 0);
         } catch (Exception ignored) {}
     }
 
@@ -496,10 +526,10 @@ public class AthanOverlayService extends Service {
         try {
             if (audioManager == null)
                 audioManager = (AudioManager) getSystemService(AUDIO_SERVICE);
-            int max = audioManager.getStreamMaxVolume(AudioManager.STREAM_MUSIC);
+            int max = audioManager.getStreamMaxVolume(AudioManager.STREAM_ALARM);
             if (!volumeCaptured) {
-                prevVolume = audioManager.getStreamVolume(AudioManager.STREAM_MUSIC);
-                try { prevMuted = audioManager.isStreamMute(AudioManager.STREAM_MUSIC); }
+                prevVolume = audioManager.getStreamVolume(AudioManager.STREAM_ALARM);
+                try { prevMuted = audioManager.isStreamMute(AudioManager.STREAM_ALARM); }
                 catch (Exception ignored) {}
                 volumeCaptured = true;
             }
@@ -511,7 +541,7 @@ public class AthanOverlayService extends Service {
 
     /**
      * Fade-in: start the athan soft and ramp to full volume over ~30 seconds.
-     * Ramps the STREAM_MUSIC volume (the same channel applyAthanVolume sets).
+     * Ramps the STREAM_ALARM volume (the same channel applyAthanVolume sets).
      */
     private void maybeFadeIn() {
         try {
@@ -521,7 +551,7 @@ public class AthanOverlayService extends Service {
             if (audioManager == null)
                 audioManager = (AudioManager) getSystemService(AUDIO_SERVICE);
             final int start = Math.max(1, target * 15 / 100);
-            audioManager.setStreamVolume(AudioManager.STREAM_MUSIC, start, 0);
+            audioManager.setStreamVolume(AudioManager.STREAM_ALARM, start, 0);
             stopFade();
             final int steps = 30;
             fadeRunnable = new Runnable() {
@@ -532,7 +562,7 @@ public class AthanOverlayService extends Service {
                     int v = start + Math.round((target - start) * f * f); // ease-in
                     try {
                         audioManager.setStreamVolume(
-                                AudioManager.STREAM_MUSIC, Math.min(v, target), 0);
+                                AudioManager.STREAM_ALARM, Math.min(v, target), 0);
                     } catch (Exception ignored) {}
                     if (i < steps && mp != null && mp.isPlaying())
                         handler.postDelayed(this, 1000);
@@ -552,8 +582,8 @@ public class AthanOverlayService extends Service {
     private void restoreVolume() {
         try {
             if (audioManager != null && prevVolume >= 0) {
-                audioManager.setStreamVolume(AudioManager.STREAM_MUSIC, prevVolume, 0);
-                if (prevMuted) audioManager.adjustStreamVolume(AudioManager.STREAM_MUSIC,
+                audioManager.setStreamVolume(AudioManager.STREAM_ALARM, prevVolume, 0);
+                if (prevMuted) audioManager.adjustStreamVolume(AudioManager.STREAM_ALARM,
                         AudioManager.ADJUST_MUTE, 0);
                 prevVolume = -1;
                 prevMuted = false;
@@ -564,11 +594,73 @@ public class AthanOverlayService extends Service {
         } catch (Exception ignored) {}
     }
 
+    // ---------- other apps' media ----------
+
+    /**
+     * Pause other apps that are playing when the athan starts (setting on +
+     * notification access granted). Remembers exactly what was paused so
+     * only those sessions are resumed afterwards. Fail-open throughout.
+     */
+    private void pauseOtherMedia() {
+        try {
+            if (!new Prefs(this).pauseMediaDuringAthan()) return;
+            if (!MediaSessions.accessGranted(this)) return;
+            autoPaused.clear();
+            for (MediaController c : MediaSessions.playingOthers(this)) {
+                MediaSessions.pause(c);
+                autoPaused.add(c);
+            }
+            updateMediaButton();
+        } catch (Exception ignored) {}
+    }
+
+    /** Resume only the sessions pauseOtherMedia() paused. */
+    private void resumeAutoPaused() {
+        try {
+            for (MediaController c : autoPaused) MediaSessions.play(c);
+        } catch (Exception ignored) {}
+        autoPaused.clear();
+    }
+
+    /** Overlay "Pause media" / "Resume media" button. Athan keeps playing. */
+    private void onMediaButton() {
+        try {
+            if (!MediaSessions.accessGranted(this)) {
+                try {
+                    Intent i = new Intent(Settings.ACTION_NOTIFICATION_LISTENER_SETTINGS);
+                    i.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK);
+                    startActivity(i);
+                } catch (Exception ignored) {}
+                return;
+            }
+            if (manualPaused != null) {
+                MediaSessions.play(manualPaused);
+                manualPaused = null;
+            } else {
+                List<MediaController> playing = MediaSessions.playingOthers(this);
+                // skip anything the auto-pause already stopped for this athan
+                playing.removeAll(autoPaused);
+                if (!playing.isEmpty()) {
+                    manualPaused = playing.get(0);
+                    MediaSessions.pause(manualPaused);
+                }
+            }
+            updateMediaButton();
+        } catch (Exception ignored) {}
+    }
+
+    private void updateMediaButton() {
+        if (mediaBtn != null) {
+            mediaBtn.setText(Lang.t(manualPaused != null ? "Resume media" : "Pause media"));
+        }
+    }
+
     private void onAudioDone() {
         handler.removeCallbacks(failsafe);
         stopFade();
         releasePlayer();
         restoreVolume();
+        resumeAutoPaused();
         if (statusView != null) {
             statusView.setText(Lang.ar() ? "تقبل الله منا ومنكم"
                     : "Taqabbal Allahu minna wa minkum");
@@ -625,6 +717,9 @@ public class AthanOverlayService extends Service {
         stopFade();
         releasePlayer();
         restoreVolume();
+        resumeAutoPaused();
+        manualPaused = null;
+        mediaBtn = null;
         if (overlay != null && wm != null) {
             try { wm.removeView(overlay); } catch (Exception ignored) {}
         }

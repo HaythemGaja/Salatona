@@ -104,6 +104,12 @@ public class Prefs {
     public int overlayStyle() { return s.getInt("overlay_style", 0); } // 0 full, 1 banner
     public void setOverlayStyle(int st) { s.edit().putInt("overlay_style", st).apply(); }
 
+    // ---- media pause during athan (needs notification access) ----
+    public boolean pauseMediaDuringAthan() { return s.getBoolean("pause_media_athan", true); }
+    public void setPauseMediaDuringAthan(boolean b) {
+        s.edit().putBoolean("pause_media_athan", b).apply();
+    }
+
     public String scheduledDay() { return s.getString("scheduled_day", ""); }
     public void setScheduledDay(String d) { s.edit().putString("scheduled_day", d).apply(); }
 

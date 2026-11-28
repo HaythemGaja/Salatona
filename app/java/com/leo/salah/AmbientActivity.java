@@ -29,6 +29,7 @@ public class AmbientActivity extends BaseActivity {
                     dashboard.tick();
                     sky.setPhase(dashboard.phasePrayer(), dashboard.phaseProgress());
                     sky.setWeatherKind(dashboard.weatherKind());
+                    sky.setWind(dashboard.windKmh(), dashboard.windDirDeg());
                 }
             } catch (Exception ignored) {}
             handler.postDelayed(this, 1000);

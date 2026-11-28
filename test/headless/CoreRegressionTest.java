@@ -70,6 +70,29 @@ public class CoreRegressionTest {
         long b=ZonedDateTime.of(2027,3,14,4,30,0,0,ny).toInstant().toEpochMilli();
         check(b-a==2*3600000L && RamadanWindow.progress(a+3600000L,a,b)==500,
             "DST uses elapsed time rather than wall-clock subtraction");
+        // v2.2: media-pause setting defaults on and persists
+        check(p.pauseMediaDuringAthan(), "Pause media during athan defaults on");
+        p.setPauseMediaDuringAthan(false);
+        check(!new Prefs(c).pauseMediaDuringAthan(), "Pause media during athan switches off");
+        p.setPauseMediaDuringAthan(true);
+        check(new Prefs(c).pauseMediaDuringAthan(), "Pause media during athan switches on");
+        // v2.2: wind lean / sway mapping (Weather direction is FROM)
+        check(WindMath.leanAmount(0) == 0f, "No lean when calm");
+        check(WindMath.leanAmount(4) < 0.1f, "Barely any lean under 5 km/h");
+        check(WindMath.leanAmount(30) > 0.6f, "Strong lean at 30 km/h");
+        check(WindMath.leanAmount(60) == 1f, "Lean caps at full strength");
+        check(WindMath.leanX(30, 270) > 0.5f, "West wind blows east: lean right");
+        check(WindMath.leanX(30, 90) < -0.5f, "East wind blows west: lean left");
+        check(Math.abs(WindMath.leanX(30, 0)) < 0.01f, "North wind: no sideways lean");
+        check(WindMath.leanX(30, -1) == 0f, "Unknown direction: no lean");
+        check(WindMath.swayAmp(0) == 0f, "No sway when calm");
+        check(WindMath.swayAmp(30) > WindMath.swayAmp(10), "Sway grows with wind");
+        check(WindMath.swaySpeed(30) > WindMath.swaySpeed(10), "Sway speeds up with wind");
+        check(WindMath.arrowFor(270).equals("→"), "West wind arrow points east");
+        check(WindMath.arrowFor(90).equals("←"), "East wind arrow points west");
+        check(WindMath.arrowFor(0).equals("↓"), "North wind arrow points south");
+        check(WindMath.arrowFor(180).equals("↑"), "South wind arrow points north");
+        check(WindMath.arrowFor(-1).equals(""), "Unknown direction: no arrow");
         System.out.println(checks+" language, prayer-name and Ramadan regression checks passed");
     }
 }

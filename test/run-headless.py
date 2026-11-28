@@ -48,7 +48,7 @@ with tempfile.TemporaryDirectory(prefix='salatona-tests-') as tmp:
  sources=[]
  for name,text in stubs.items():
   p=tmp/name; p.parent.mkdir(parents=True,exist_ok=True); p.write_text(text); sources.append(str(p))
- for name in ['PrayerTimes','PrayerCalc','Daylight','Prefs','Lang','Cities','RamadanWindow']:
+ for name in ['PrayerTimes','PrayerCalc','Daylight','Prefs','Lang','Cities','RamadanWindow','WindMath']:
   sources.append(str(root/'app/java/com/leo/salah'/f'{name}.java'))
  sources += [str(root/'test/DstTest.java'),str(root/'test/headless/CoreRegressionTest.java')]
  subprocess.run(['java','-m','jdk.compiler/com.sun.tools.javac.Main','-encoding','UTF-8','-d',str(tmp),*sources],check=True)

@@ -328,6 +328,12 @@ public final class Lang {
         put("Remind before athan", "التذكير قبل الأذان");
         put("Quiet TV after athan", "كتم التلفاز بعد الأذان");
         put("Athan popup style", "شكل نافذة الأذان");
+        put("Pause other apps during athan", "إيقاف التطبيقات الأخرى أثناء الأذان");
+        put("Pause media", "إيقاف الوسائط");
+        put("Resume media", "استئناف الوسائط");
+        put("OTHER APPS", "التطبيقات الأخرى");
+        put("Pauses music and video in other apps while the athan plays, then resumes them. Needs notification access.",
+                "يوقف الموسيقى والفيديو في التطبيقات الأخرى أثناء الأذان ثم يستأنفها. يتطلب إذن الوصول إلى الإشعارات.");
         put("Taraweeh reminder (in Ramadan)", "تذكير التراويح (في رمضان)");
         put("Qibla compass", "بوصلة القبلة");
         put("Duas", "الأدعية");

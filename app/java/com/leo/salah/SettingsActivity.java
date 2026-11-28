@@ -494,6 +494,10 @@ public class SettingsActivity extends BaseActivity {
         choiceRow("Athan popup style", new String[]{"Full screen", "Top banner"},
                 p::overlayStyle, v -> p.setOverlayStyle(v));
 
+        sub("OTHER APPS");
+        mediaPauseRow();
+        note("Pauses music and video in other apps while the athan plays, then resumes them. Needs notification access.");
+
         sub("INDIVIDUAL PRAYERS");
         note("Choose a prayer to customize its sound and alert.");
         for (int i = 0; i < 5; i++) {
@@ -504,6 +508,49 @@ public class SettingsActivity extends BaseActivity {
                     v -> openDetails(prayer, false));
         }
 
+    }
+
+    /**
+     * "Pause other apps during athan" toggle. Turning it on without
+     * notification access (or tapping it while access is missing) opens the
+     * system notification-listener settings; the value shows the state.
+     */
+    private void mediaPauseRow() {
+        LinearLayout inner = Ui.hrow(this);
+        TextView lab = rowLabel("⏸ Pause other apps during athan");
+        inner.addView(lab);
+        TextView v = rowValue();
+        inner.addView(v);
+        LinearLayout row = baseRow(lab, v);
+        row.addView(inner);
+        Runnable paint = () -> {
+            boolean on = p.pauseMediaDuringAthan();
+            boolean granted = MediaSessions.accessGranted(this);
+            v.setText(Lang.t(!on ? "○ OFF" : granted ? "● ON" : "● ON · needs access ›"));
+            row.setContentDescription(Lang.t("Pause other apps during athan") + ", "
+                    + Lang.t(!on ? "Off" : granted ? "On" : "On, needs access"));
+        };
+        paint.run();
+        row.setOnClickListener(vv -> {
+            if (!p.pauseMediaDuringAthan()) {
+                p.setPauseMediaDuringAthan(true);
+                if (!MediaSessions.accessGranted(this)) openNotificationAccess();
+            } else if (!MediaSessions.accessGranted(this)) {
+                openNotificationAccess();
+            } else {
+                p.setPauseMediaDuringAthan(false);
+            }
+            paint.run();
+        });
+    }
+
+    private void openNotificationAccess() {
+        try {
+            startActivity(new Intent(Settings.ACTION_NOTIFICATION_LISTENER_SETTINGS));
+        } catch (Exception e) {
+            Toast.makeText(this, Lang.t("Open Settings → Apps → Special access → Notification access"),
+                    Toast.LENGTH_LONG).show();
+        }
     }
 
     private void buildTools() {
@@ -613,6 +660,8 @@ public class SettingsActivity extends BaseActivity {
         permRow("Display over other apps", Settings.canDrawOverlays(this),
                 v -> startActivity(new Intent(Settings.ACTION_MANAGE_OVERLAY_PERMISSION,
                         Uri.parse("package:" + getPackageName()))));
+        permRow("Notification access (media pause)", MediaSessions.accessGranted(this),
+                v -> openNotificationAccess());
         if (Build.VERSION.SDK_INT >= 31) {
             AlarmManager am = (AlarmManager) getSystemService(Context.ALARM_SERVICE);
             boolean can = false;
@@ -913,7 +962,7 @@ public class SettingsActivity extends BaseActivity {
         try {
             return getPackageManager().getPackageInfo(getPackageName(), 0).versionName;
         } catch (Exception e) {
-            return "2.1";
+            return "2.2";
         }
     }
 

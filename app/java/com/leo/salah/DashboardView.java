@@ -41,12 +41,16 @@ public class DashboardView extends LinearLayout {
     private int phasePrayer = 4;
     private float phaseProgress;
     private int weatherKind = Weather.CLEAR;
+    private float windKmh;
+    private float windDirDeg = -1;
     private long lastWeatherMs;
     private long phaseStartMs;
 
     public int phasePrayer() { return phasePrayer; }
     public float phaseProgress() { return phaseProgress; }
     public int weatherKind() { return weatherKind; }
+    public float windKmh() { return windKmh; }
+    public float windDirDeg() { return windDirDeg; }
 
     public DashboardView(Context c) {
         super(c);
@@ -298,12 +302,23 @@ public class DashboardView extends LinearLayout {
         try {
             int[] temps = new int[6];
             int[] kinds = new int[6];
+            int[] feels = new int[6];
+            float[] precip = new float[6];
+            int[] wind = new int[6];
+            int[] windDir = new int[6];
+            int[] hum = new int[6];
             for (int i = 0; i < 6; i++) {
                 Weather.Forecast f = Weather.hourlyAt(ctx(), nodeMs[i]);
                 temps[i] = f == null ? Integer.MIN_VALUE : f.tempC;
                 kinds[i] = f == null ? -1 : f.kind;
+                feels[i] = f == null ? Integer.MIN_VALUE : f.feelsLikeC;
+                precip[i] = f == null ? -1f : f.precipMm;
+                wind[i] = f == null ? -1 : f.windKmh;
+                windDir[i] = f == null ? -1 : f.windDirDeg;
+                hum[i] = f == null ? -1 : f.humidityPct;
             }
             timeline.setForecasts(temps, kinds);
+            timeline.setForecastDetails(feels, precip, wind, windDir, hum);
         } catch (Exception ignored) {}
     }
 
@@ -313,6 +328,8 @@ public class DashboardView extends LinearLayout {
         lastWeatherMs = now;
         Weather.refresh(ctx, info -> {
             weatherKind = info.kind;
+            windKmh = info.windKmh;
+            windDirDeg = info.windDirDeg;
             int mi = PrayerCalc.moonPhase();
             weatherView.post(() -> {
                 weatherView.setText(Lang.t(info.text));

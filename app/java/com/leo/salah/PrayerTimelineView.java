@@ -41,6 +41,12 @@ public class PrayerTimelineView extends View {
     // per-node forecast; Integer.MIN_VALUE / -1 = none
     private final int[] fcTemp = new int[N];
     private final int[] fcKind = new int[N];
+    // extended per-node details; same "none" sentinels
+    private final int[] fcFeels = new int[N];
+    private final float[] fcPrecip = new float[N];
+    private final int[] fcWind = new int[N];
+    private final int[] fcWindDir = new int[N];
+    private final int[] fcHum = new int[N];
 
     private final Paint paint = new Paint(Paint.ANTI_ALIAS_FLAG);
     private final Paint textPaint = new Paint(Paint.ANTI_ALIAS_FLAG);
@@ -49,7 +55,11 @@ public class PrayerTimelineView extends View {
 
     public PrayerTimelineView(Context c) {
         super(c);
-        for (int i = 0; i < N; i++) { fcTemp[i] = Integer.MIN_VALUE; fcKind[i] = -1; }
+        for (int i = 0; i < N; i++) {
+            fcTemp[i] = Integer.MIN_VALUE; fcKind[i] = -1;
+            fcFeels[i] = Integer.MIN_VALUE; fcPrecip[i] = -1f;
+            fcWind[i] = -1; fcWindDir[i] = -1; fcHum[i] = -1;
+        }
     }
 
     public PrayerTimelineView(Context c, AttributeSet a) {
@@ -87,6 +97,24 @@ public class PrayerTimelineView extends View {
         }
     }
 
+    /**
+     * Extended per-node details shown under the icon+temp line: feels-like
+     * °C, precipitation mm (-1 = none), wind km/h + direction it comes FROM
+     * (degrees, -1 = unknown), humidity % (-1 = unknown).
+     */
+    public void setForecastDetails(int[] feels, float[] precip, int[] wind,
+                                   int[] windDir, int[] hum) {
+        if (feels == null || precip == null || wind == null || windDir == null
+                || hum == null || feels.length != N || precip.length != N
+                || wind.length != N || windDir.length != N || hum.length != N) return;
+        System.arraycopy(feels, 0, fcFeels, 0, N);
+        System.arraycopy(precip, 0, fcPrecip, 0, N);
+        System.arraycopy(wind, 0, fcWind, 0, N);
+        System.arraycopy(windDir, 0, fcWindDir, 0, N);
+        System.arraycopy(hum, 0, fcHum, 0, N);
+        invalidate();
+    }
+
     /** Call every tick: current time + which node is next (-1 = none). */
     public void setNow(long now, int nextIdx) {
         this.now = now;
@@ -107,7 +135,7 @@ public class PrayerTimelineView extends View {
     @Override
     protected void onMeasure(int wSpec, int hSpec) {
         int w = MeasureSpec.getSize(wSpec);
-        setMeasuredDimension(w, Math.round(dp(182)));
+        setMeasuredDimension(w, Math.round(dp(214)));
     }
 
     @Override
@@ -188,8 +216,39 @@ public class PrayerTimelineView extends View {
                 float tx = xs[i] - dp(6);
                 cv.drawText(t, tx, wxY, textPaint);
                 drawWxIcon(cv, fcKind[i], tx - dp(11), wxY - dp(4), dp(6.5f), 0xFFB0BEC5);
+                drawForecastDetails(cv, i, xs[i], wxY);
             }
         }
+    }
+
+    /**
+     * Compact stacked details under the icon+temp line: feels-like, wind
+     * speed with a toward-arrow, then humidity (plus precipitation in mm
+     * when there is any). Line slots are fixed so the layout never jumps.
+     */
+    private void drawForecastDetails(Canvas cv, int i, float cx, float wxY) {
+        textPaint.setTextAlign(Paint.Align.CENTER);
+        textPaint.setTypeface(Typeface.DEFAULT);
+        textPaint.setTextSize(sp(11));
+        textPaint.setColor(0xFF90A4AE);
+        float feelsY = wxY + dp(17);
+        float windY = feelsY + dp(16);
+        float humY = windY + dp(16);
+        if (fcFeels[i] != Integer.MIN_VALUE) {
+            cv.drawText("≈" + fcFeels[i] + "°", cx, feelsY, textPaint);
+        }
+        if (fcWind[i] >= 0) {
+            cv.drawText(fcWind[i] + WindMath.arrowFor(fcWindDir[i]), cx, windY, textPaint);
+        }
+        StringBuilder hb = new StringBuilder();
+        if (fcHum[i] >= 0) hb.append(fcHum[i]).append('%');
+        if (fcPrecip[i] > 0) {
+            if (hb.length() > 0) hb.append(" · ");
+            hb.append(fcPrecip[i] < 10
+                    ? String.format(java.util.Locale.US, "%.1f", fcPrecip[i])
+                    : String.valueOf(Math.round(fcPrecip[i]))).append("mm");
+        }
+        if (hb.length() > 0) cv.drawText(hb.toString(), cx, humY, textPaint);
     }
 
     /** X of a timestamp, interpolated by real time within its segment. */

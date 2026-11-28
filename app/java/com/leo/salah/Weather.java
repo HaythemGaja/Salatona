@@ -23,14 +23,30 @@ public class Weather {
     public static class Info {
         public final String text; // e.g. "☀ 31°C · Clear"
         public final int kind;
-        Info(String t, int k) { text = t; kind = k; }
+        public final float windKmh;
+        /** Direction the current wind comes FROM (degrees); -1 = unknown. */
+        public final float windDirDeg;
+        Info(String t, int k, float w, float wd) {
+            text = t; kind = k; windKmh = w; windDirDeg = wd;
+        }
     }
 
     /** One hourly forecast point. */
     public static class Forecast {
         public final int tempC;
         public final int kind;
-        Forecast(int t, int k) { tempC = t; kind = k; }
+        public final int feelsLikeC;
+        public final float precipMm;
+        public final int windKmh;
+        /** Direction the wind comes FROM (degrees); -1 = unknown. */
+        public final int windDirDeg;
+        /** Relative humidity %; -1 = unknown. */
+        public final int humidityPct;
+        Forecast(int t, int k) { this(t, k, t, 0f, 0, -1, -1); }
+        Forecast(int t, int k, int feels, float precip, int wind, int windDir, int hum) {
+            tempC = t; kind = k; feelsLikeC = feels; precipMm = precip;
+            windKmh = wind; windDirDeg = windDir; humidityPct = hum;
+        }
     }
 
     public interface Cb { void on(Info info); }
@@ -54,13 +70,14 @@ public class Weather {
         if (cached != null && System.currentTimeMillis() - ts < MAX_AGE) return cached;
         Info fresh = fetch(ctx);
         if (fresh != null) return fresh;
-        return cached != null ? cached : new Info("", CLEAR);
+        return cached != null ? cached : new Info("", CLEAR, 0, -1);
     }
 
     private static Info readCache(SharedPreferences s) {
         if (!s.contains("ts")) return null;
         return build(s.getFloat("temp", 0), s.getInt("code", 0),
-                s.getFloat("wind", 0), s.getBoolean("day", true));
+                s.getFloat("wind", 0), s.getBoolean("day", true),
+                s.getFloat("winddir", -1));
     }
 
     private static Info fetch(Context ctx) {
@@ -69,8 +86,9 @@ public class Weather {
             Prefs p = new Prefs(ctx);
             String url = String.format(Locale.US,
                     "https://api.open-meteo.com/v1/forecast?latitude=%.4f&longitude=%.4f"
-                            + "&current=temperature_2m,weather_code,wind_speed_10m,is_day"
-                            + "&hourly=temperature_2m,weather_code"
+                            + "&current=temperature_2m,weather_code,wind_speed_10m,wind_direction_10m,is_day"
+                            + "&hourly=temperature_2m,weather_code,apparent_temperature,precipitation,"
+                            + "wind_speed_10m,wind_direction_10m,relative_humidity_2m"
                             + "&timezone=auto&forecast_days=3",
                     p.lat(), p.lng());
             c = (HttpURLConnection) new URL(url).openConnection();
@@ -85,10 +103,12 @@ public class Weather {
             float temp = (float) cur.getDouble("temperature_2m");
             int code = cur.getInt("weather_code");
             float wind = (float) cur.getDouble("wind_speed_10m");
+            float windDir = (float) cur.optDouble("wind_direction_10m", -1);
             boolean day = cur.optInt("is_day", 1) == 1;
             SharedPreferences.Editor e = sp(ctx).edit()
                     .putFloat("temp", temp).putInt("code", code)
-                    .putFloat("wind", wind).putBoolean("day", day)
+                    .putFloat("wind", wind).putFloat("winddir", windDir)
+                    .putBoolean("day", day)
                     .putLong("ts", System.currentTimeMillis());
             // cache the hourly arrays for per-prayer forecasts
             if (root.has("hourly")) {
@@ -96,7 +116,7 @@ public class Weather {
                 e.putLong("hts", System.currentTimeMillis());
             }
             e.apply();
-            return build(temp, code, wind, day);
+            return build(temp, code, wind, day, windDir);
         } catch (Exception e) {
             return null;
         } finally {
@@ -125,10 +145,33 @@ public class Weather {
             long first = f.parse(times.getString(0)).getTime();
             int idx = (int) ((timeMs - first) / 3600_000L);
             if (idx < 0 || idx >= times.length()) return null;
-            return new Forecast((int) Math.round(temps.getDouble(idx)),
-                    kindFor(codes.getInt(idx)));
+            int tempC = (int) Math.round(temps.getDouble(idx));
+            // extended fields: absent in caches written by older versions
+            int feels = optRound(h, "apparent_temperature", idx, tempC);
+            float precip = (float) optDouble(h, "precipitation", idx, 0);
+            int wind = optRound(h, "wind_speed_10m", idx, 0);
+            int windDir = optRound(h, "wind_direction_10m", idx, -1);
+            int hum = optRound(h, "relative_humidity_2m", idx, -1);
+            return new Forecast(tempC, kindFor(codes.getInt(idx)),
+                    feels, precip, wind, windDir, hum);
         } catch (Exception e) {
             return null;
+        }
+    }
+
+    /** Rounded value of an optional hourly array at idx, or def when absent. */
+    private static int optRound(JSONObject h, String key, int idx, int def) {
+        double v = optDouble(h, key, idx, Double.NaN);
+        return Double.isNaN(v) ? def : (int) Math.round(v);
+    }
+
+    private static double optDouble(JSONObject h, String key, int idx, double def) {
+        try {
+            org.json.JSONArray a = h.optJSONArray(key);
+            if (a == null || idx >= a.length()) return def;
+            return a.optDouble(idx, def);
+        } catch (Exception e) {
+            return def;
         }
     }
 
@@ -148,7 +191,8 @@ public class Weather {
         }
     }
 
-    private static Info build(float temp, int code, float windKmh, boolean day) {
+    private static Info build(float temp, int code, float windKmh, boolean day,
+                              float windDirDeg) {
         int kind;
         String icon, label;
         switch (code) {
@@ -173,6 +217,7 @@ public class Weather {
         if (windKmh >= 30 && (kind == CLEAR || kind == PARTLY || kind == CLOUDY)) {
             kind = WIND; icon = "💨"; label = "Windy";
         }
-        return new Info(icon + " " + Math.round(temp) + "°C · " + label, kind);
+        return new Info(icon + " " + Math.round(temp) + "°C · " + label, kind,
+                windKmh, windDirDeg);
     }
 }

@@ -4,6 +4,7 @@ import android.os.Handler;
 import android.os.Looper;
 import android.service.dreams.DreamService;
 import android.view.Gravity;
+import android.view.View;
 import android.widget.FrameLayout;
 
 /**
@@ -14,10 +15,20 @@ public class SalahDream extends DreamService {
 
     private DashboardView dashboard;
     private SkyView sky;
+    private FrameLayout frame;
     private final Handler handler = new Handler(Looper.getMainLooper());
+    private boolean tickerRunning;
     private final Runnable ticker = new Runnable() {
         @Override public void run() {
+            if (!tickerRunning) return;
             try {
+                if (Lang.maybeFlip()) {
+                    // language rotation: re-render the whole screen in the new language
+                    int dir = Lang.rtl() ? View.LAYOUT_DIRECTION_RTL : View.LAYOUT_DIRECTION_LTR;
+                    frame.setLayoutDirection(dir);
+                    if (dashboard != null) dashboard.setLayoutDirection(dir);
+                    if (dashboard != null) dashboard.refreshDay();
+                }
                 if (dashboard != null) dashboard.tick();
                 if (sky != null && dashboard != null) {
                     sky.setPhase(dashboard.phasePrayer(), dashboard.phaseProgress());
@@ -25,7 +36,7 @@ public class SalahDream extends DreamService {
                     sky.setWind(dashboard.windKmh(), dashboard.windDirDeg());
                 }
             } catch (Exception ignored) {}
-            handler.postDelayed(this, 1000);
+            if (tickerRunning) handler.postDelayed(this, 1000);
         }
     };
 
@@ -37,6 +48,7 @@ public class SalahDream extends DreamService {
         Ui.init(this);
 
         FrameLayout frame = new FrameLayout(this);
+        this.frame = frame;
         sky = new SkyView(this);
         frame.addView(sky,
                 new FrameLayout.LayoutParams(FrameLayout.LayoutParams.MATCH_PARENT,
@@ -57,17 +69,20 @@ public class SalahDream extends DreamService {
     @Override
     public void onDreamingStarted() {
         super.onDreamingStarted();
+        tickerRunning = true;
         handler.post(ticker);
     }
 
     @Override
     public void onDreamingStopped() {
+        tickerRunning = false;
         handler.removeCallbacks(ticker);
         super.onDreamingStopped();
     }
 
     @Override
     public void onDetachedFromWindow() {
+        tickerRunning = false;
         handler.removeCallbacks(ticker);
         super.onDetachedFromWindow();
     }

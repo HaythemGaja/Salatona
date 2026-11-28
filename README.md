@@ -8,7 +8,16 @@ compass, tasbih counter, post-prayer duas, and a Ramadan Suhoor/Iftar card.
 - Package: `com.leo.salah` (upgrades existing installs in place)
 - Prayer times: on-device PrayTimes engine (no API key)
 - Weather: Open-Meteo hourly forecast (free, no API key)
-- Current source release: v2.1 (versionCode 30)
+- Current source release: v2.5 (versionCode 34)
+
+## What is new in 2.5
+
+The main screen and the screen saver rotate between Arabic and English
+automatically — every 30 seconds by default, digits included.
+**Settings → Language & time → Rotate language** switches it off or
+picks 15 seconds, 30 seconds or 1 minute. The rotation survives the
+athan overlay and the radio starting, and the per-second ticker stops
+cleanly when the screen pauses.
 
 ## What is new in 2.1
 

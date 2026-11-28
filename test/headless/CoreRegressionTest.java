@@ -37,6 +37,62 @@ public class CoreRegressionTest {
         check(!Lang.rtl(), "English restores LTR");
         check(Lang.t("Language").equals("Language"), "English restores labels");
         check(Lang.num("١٢:٣٤").equals("12:34"), "English restores Western digits");
+        // language rotation: main screen and screen saver alternate Arabic ⇄ English
+        check(p.rotateLangSecs() == 30, "rotation defaults to 30 seconds");
+        check(p.rotateLangOpt() == 2, "rotation option defaults to 30 sec");
+        p.setRotateLangOpt(3);
+        check(p.rotateLangSecs() == 60, "rotation option 3 is 1 min");
+        p.setRotateLangOpt(0);
+        check(p.rotateLangSecs() == 0, "rotation option 0 is off");
+        p.setRotateLangSecs(45);
+        check(p.rotateLangOpt() == 2 && p.rotateLangSecs() == 30,
+                "out-of-range interval heals to 30 sec");
+        p.setLanguage(1); p.setDigits(0); p.setRotateLangSecs(30); Lang.init(c);
+        check(Lang.rotating(), "rotation on at 30 seconds");
+        check(Lang.ar(), "rotation starts in the set language");
+        check(!Lang.maybeFlip(), "no flip before the interval");
+        Lang.flipDisplay();
+        check(!Lang.ar() && !Lang.rtl(), "flip switches to English LTR");
+        check(Lang.num("١٢:٣٤").equals("12:34"), "flip restores Western digits");
+        Lang.flipDisplay();
+        check(Lang.ar() && Lang.rtl(), "flip back restores Arabic RTL");
+        check(Lang.num("12:34").equals("١٢:٣٤"), "flip back restores Arabic-Indic digits");
+        p.setRotateLangSecs(0); Lang.init(c);
+        check(!Lang.rotating() && !Lang.maybeFlip(), "rotation off stays put");
+        // init() must not clobber live rotation state: the athan overlay and
+        // the radio player call Ui.init() while the dashboard is rotated
+        p.setLanguage(1); p.setDigits(0); p.setRotateLangSecs(30); Lang.init(c);
+        Lang.flipDisplay();
+        check(!Lang.ar(), "rotated to English before re-init");
+        Lang.init(c);
+        check(!Lang.ar(), "re-init keeps the rotated language");
+        // re-init must not re-arm the flip timer: sleep to just past the
+        // original deadline and the flip must still fire on schedule
+        p.setRotateLangSecs(1); Lang.init(c); // interval change resets the timer
+        try { Thread.sleep(600); } catch (InterruptedException ignored) {}
+        Lang.init(c); // same prefs: must preserve the original deadline
+        try { Thread.sleep(600); } catch (InterruptedException ignored) {}
+        check(Lang.maybeFlip(), "re-init keeps the original flip schedule");
+        Lang.flipDisplay();
+        check(Lang.ar(), "flip back to Arabic");
+        p.setLanguage(2); Lang.init(c);
+        check(!Lang.ar(), "changing the set language still applies on re-init");
+        // pinned digits stay pinned across a flip either way
+        p.setLanguage(1); p.setDigits(1); p.setRotateLangSecs(30); Lang.init(c);
+        Lang.flipDisplay();
+        check(Lang.num("12:34").equals("١٢:٣٤"), "pinned Arabic-Indic digits survive a flip to English");
+        Lang.flipDisplay();
+        check(Lang.num("12:34").equals("١٢:٣٤"), "pinned Arabic-Indic digits survive a flip back");
+        p.setDigits(2); Lang.init(c);
+        Lang.flipDisplay();
+        check(Lang.num("١٢:٣٤").equals("12:34"), "pinned Western digits survive a flip");
+        // the timer itself fires after the interval
+        p.setLanguage(1); p.setDigits(0); p.setRotateLangSecs(1); Lang.init(c);
+        check(!Lang.maybeFlip(), "no flip immediately after init");
+        try { Thread.sleep(1100); } catch (InterruptedException ignored) {}
+        check(Lang.maybeFlip(), "flip fires after the interval");
+        check(!Lang.ar(), "flip after interval switches language");
+        p.setRotateLangSecs(0); p.setLanguage(2); p.setDigits(0); Lang.init(c);
         String[] english={"Fajr","Dhuhr","Asr","Maghrib","Isha"};
         String[] arabic={"الفجر","الظهر","العصر","المغرب","العشاء"};
         for (int language=1; language<=2; language++) {

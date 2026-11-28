@@ -6,6 +6,7 @@ import android.os.Handler;
 import android.os.Looper;
 import android.view.Gravity;
 import android.view.KeyEvent;
+import android.view.View;
 import android.view.Window;
 import android.view.WindowManager;
 import android.widget.FrameLayout;
@@ -21,18 +22,29 @@ public class AmbientActivity extends BaseActivity {
 
     private DashboardView dashboard;
     private SkyView sky;
+    private TextView hint;
     private final Handler handler = new Handler(Looper.getMainLooper());
+    private boolean tickerRunning;
     private final Runnable ticker = new Runnable() {
         @Override public void run() {
+            if (!tickerRunning) return;
             try {
                 if (dashboard != null) {
+                    if (Lang.maybeFlip()) {
+                        // language rotation: re-render the whole screen in the new language
+                        int dir = Lang.rtl() ? View.LAYOUT_DIRECTION_RTL : View.LAYOUT_DIRECTION_LTR;
+                        getWindow().getDecorView().setLayoutDirection(dir);
+                        dashboard.setLayoutDirection(dir);
+                        dashboard.refreshDay();
+                        hint.setText(Lang.t("Press any button to exit"));
+                    }
                     dashboard.tick();
                     sky.setPhase(dashboard.phasePrayer(), dashboard.phaseProgress());
                     sky.setWeatherKind(dashboard.weatherKind());
                     sky.setWind(dashboard.windKmh(), dashboard.windDirDeg());
                 }
             } catch (Exception ignored) {}
-            handler.postDelayed(this, 1000);
+            if (tickerRunning) handler.postDelayed(this, 1000);
         }
     };
 
@@ -59,6 +71,7 @@ public class AmbientActivity extends BaseActivity {
                 FrameLayout.LayoutParams.MATCH_PARENT, Gravity.CENTER));
 
         TextView hint = Ui.label(this, "Press any button to exit", 15, 0xFFB0BEC5);
+        this.hint = hint;
         hint.setGravity(Gravity.CENTER);
         FrameLayout.LayoutParams hlp = new FrameLayout.LayoutParams(
                 FrameLayout.LayoutParams.MATCH_PARENT,
@@ -74,12 +87,14 @@ public class AmbientActivity extends BaseActivity {
     protected void onResume() {
         super.onResume();
         dashboard.refreshDay();
+        tickerRunning = true;
         handler.post(ticker);
     }
 
     @Override
     protected void onPause() {
         super.onPause();
+        tickerRunning = false;
         handler.removeCallbacks(ticker);
     }
 

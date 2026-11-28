@@ -11,6 +11,7 @@ import android.os.Handler;
 import android.os.Looper;
 import android.provider.Settings;
 import android.view.Gravity;
+import android.view.View;
 import android.widget.Button;
 import android.widget.FrameLayout;
 import android.widget.LinearLayout;
@@ -30,9 +31,22 @@ public class MainActivity extends BaseActivity {
     private Button gear;
 
     private final Handler handler = new Handler(Looper.getMainLooper());
+    private boolean tickerRunning;
     private final Runnable ticker = new Runnable() {
         @Override public void run() {
-            try { dashboard.tick(); } catch (Exception ignored) {}
+            if (!tickerRunning) return;
+            try {
+                if (Lang.maybeFlip()) {
+                    // language rotation: re-render the whole screen in the new language
+                    int dir = Lang.rtl() ? View.LAYOUT_DIRECTION_RTL : View.LAYOUT_DIRECTION_LTR;
+                    getWindow().getDecorView().setLayoutDirection(dir);
+                    dashboard.setLayoutDirection(dir);
+                    dashboard.refreshDay();
+                    buildWarnings();
+                    Lang.localize(warnBox);
+                }
+                dashboard.tick();
+            } catch (Exception ignored) {}
             try {
                 if (sky != null && dashboard != null) {
                     sky.setPhase(dashboard.phasePrayer(), dashboard.phaseProgress());
@@ -40,7 +54,7 @@ public class MainActivity extends BaseActivity {
                     sky.setWind(dashboard.windKmh(), dashboard.windDirDeg());
                 }
             } catch (Exception ignored) {}
-            handler.postDelayed(this, 1000);
+            if (tickerRunning) handler.postDelayed(this, 1000);
         }
     };
 
@@ -93,6 +107,7 @@ public class MainActivity extends BaseActivity {
         } catch (Exception ignored) {}
         dashboard.refreshDay();
         buildWarnings();
+        tickerRunning = true;
         handler.post(ticker);
         // the gear is the only focusable control — keep it focused so it's always obvious
         handler.postDelayed(() -> {
@@ -103,6 +118,7 @@ public class MainActivity extends BaseActivity {
     @Override
     protected void onPause() {
         super.onPause();
+        tickerRunning = false;
         handler.removeCallbacks(ticker);
     }
 

@@ -586,6 +586,9 @@ public class SettingsActivity extends BaseActivity {
                 p::digits, v -> { p.setDigits(v); recreate(); });
         choiceRow("Clock format", new String[]{"Follow TV", "12-hour", "24-hour"},
                 p::clockMode, v -> { p.setClockMode(v); recreate(); });
+        choiceRow("Rotate language", new String[]{"Off", "15 sec", "30 sec", "1 min"},
+                p::rotateLangOpt, v -> p.setRotateLangOpt(v));
+        note("Main screen and screen saver switch between Arabic and English.");
         note("Language changes immediately. Your place in settings is preserved.");
     }
 

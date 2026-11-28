@@ -53,6 +53,7 @@ public class BaseActivity extends Activity {
         h = h * 31 + lang;
         h = h * 31 + p.digits();
         h = h * 31 + p.clockMode();
+        h = h * 31 + p.rotateLangSecs();
         boolean h24 = p.clockMode() == 2
                 || (p.clockMode() == 0 && DateFormat.is24HourFormat(a));
         h = h * 31 + (h24 ? 1 : 0);

@@ -29,6 +29,19 @@ public final class Lang {
     private static boolean ar;
     private static boolean eastern;
     private static boolean clock24;
+    private static int digitsMode;
+    // language rotation (main screen + screen saver alternate Arabic ⇄ English)
+    private static int rotateSecs;
+    private static long rotateNextFlip;
+    private static boolean rotateAr;
+    // last language-related prefs applied, so a re-init with unchanged
+    // settings does not clobber live rotation state (see init())
+    private static boolean initialized;
+    private static int lastLangMode = -1;
+    private static int lastDigits = -1;
+    private static int lastClockMode = -1;
+    private static int lastRotateSecs = -1;
+    private static boolean lastBaseAr;
     private static final Map<String, String> M = new HashMap<>();
     private static final char[] EASTERN = {
             '٠', '١', '٢', '٣', '٤', '٥', '٦', '٧', '٨', '٩'};
@@ -38,19 +51,79 @@ public final class Lang {
     public static void init(Context c) {
         Prefs p = new Prefs(c);
         int mode = p.language();
-        if (mode == 1) ar = true;
-        else if (mode == 2) ar = false;
-        else ar = Locale.getDefault().getLanguage().equals("ar");
         int d = p.digits();
-        eastern = d == 1 || (d != 2 && ar);
         int cm = p.clockMode();
+        int rsecs = p.rotateLangSecs();
+        // The athan overlay and the radio player call Ui.init() — and so
+        // Lang.init() — while the dashboard is already running rotated.
+        // Re-reading the set language here would yank the per-second labels
+        // back to the set language while header, date and timeline stay
+        // rotated: a half-Arabic, half-English screen until the next
+        // refreshDay(), plus a restarted flip cadence. So only reset the
+        // display language and the rotation phase when a language-related
+        // setting actually changed (or on first init); otherwise keep the
+        // live flip state and phase. The comparison uses the resolved base
+        // language, not just the raw mode, so a system-locale change while
+        // following the TV still resets.
+        boolean baseAr;
+        if (mode == 1) baseAr = true;
+        else if (mode == 2) baseAr = false;
+        else baseAr = Locale.getDefault().getLanguage().equals("ar");
+        boolean reset = !initialized
+                || mode != lastLangMode || d != lastDigits
+                || cm != lastClockMode || rsecs != lastRotateSecs
+                || baseAr != lastBaseAr;
+        if (reset) {
+            ar = baseAr;
+            rotateAr = ar;
+            rotateNextFlip = System.currentTimeMillis() + (long) rsecs * 1000L;
+        } else {
+            ar = rotateAr;
+        }
+        digitsMode = d;
+        eastern = d == 1 || (d != 2 && ar);
         clock24 = cm == 2 || (cm == 0 && DateFormat.is24HourFormat(c));
+        rotateSecs = rsecs;
+        lastLangMode = mode;
+        lastDigits = d;
+        lastClockMode = cm;
+        lastRotateSecs = rsecs;
+        lastBaseAr = baseAr;
+        initialized = true;
     }
 
     public static boolean ar() { return ar; }
     public static boolean rtl() { return ar; }
     public static boolean eastern() { return eastern; }
     public static boolean is24Hour() { return clock24; }
+
+    /** True when the dashboard language rotates between Arabic and English. */
+    public static boolean rotating() { return rotateSecs > 0; }
+
+    /**
+     * Flip the display language now, keeping the digit style following the
+     * language (Arabic-Indic digits in Arabic, Western digits in English,
+     * unless the user pinned a digit style in settings).
+     */
+    public static void flipDisplay() {
+        rotateAr = !rotateAr;
+        ar = rotateAr;
+        eastern = digitsMode == 1 || (digitsMode != 2 && ar);
+    }
+
+    /**
+     * Called once a second by the dashboard screens. Flips the display
+     * language when the rotation interval has passed; returns true on a flip,
+     * so the caller can re-render the screen in the new language.
+     */
+    public static boolean maybeFlip() {
+        if (rotateSecs <= 0) return false;
+        long now = System.currentTimeMillis();
+        if (now < rotateNextFlip) return false;
+        flipDisplay();
+        rotateNextFlip = now + (long) rotateSecs * 1000L;
+        return true;
+    }
     public static Locale locale() { return ar ? new Locale("ar") : Locale.US; }
 
     /** Arabic-Indic digits when enabled. */
@@ -355,6 +428,12 @@ public final class Lang {
         put("TV faces", "اتجاه التلفاز");
         put("Quran radio", "إذاعة القرآن");
         put("Language", "اللغة");
+        put("Rotate language", "تدوير اللغة");
+        put("15 sec", "١٥ ثانية");
+        put("30 sec", "٣٠ ثانية");
+        put("1 min", "دقيقة واحدة");
+        put("Main screen and screen saver switch between Arabic and English.",
+                "تتبدّل الشاشة الرئيسية وشاشة التوقف بين العربية والإنجليزية.");
         put("Numbers", "الأرقام");
         put("Clock format", "صيغة الساعة");
         put("Night colours", "ألوان ليلية");

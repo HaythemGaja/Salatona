@@ -46,6 +46,27 @@ public class Prefs {
     public int language() { return s.getInt("language", 0); }
     public void setLanguage(int l) { s.edit().putInt("language", l).apply(); }
 
+    // ---- language rotation (main screen + screen saver) ----
+    /** Seconds between Arabic ⇄ English flips on the dashboard screens; 0 = off. */
+    public int rotateLangSecs() { return s.getInt("rotate_lang_secs", 30); }
+    public void setRotateLangSecs(int secs) {
+        s.edit().putInt("rotate_lang_secs", Math.max(0, Math.min(3600, secs))).apply();
+    }
+    /** Settings-row options for the rotation interval, in seconds. */
+    public static final int[] ROTATE_LANG_SECS = {0, 15, 30, 60};
+    /** Settings-row option index (0..3) for the stored interval. */
+    public int rotateLangOpt() {
+        int secs = rotateLangSecs();
+        for (int i = 0; i < ROTATE_LANG_SECS.length; i++)
+            if (ROTATE_LANG_SECS[i] == secs) return i;
+        setRotateLangSecs(30); // stored value outside the list: heal to the default
+        return 2;
+    }
+    public void setRotateLangOpt(int o) {
+        setRotateLangSecs(ROTATE_LANG_SECS[
+                Math.max(0, Math.min(ROTATE_LANG_SECS.length - 1, o))]);
+    }
+
     /** 0 = follow the language, 1 = Arabic-Indic digits, 2 = Western digits. */
     public int digits() { return s.getInt("digits", 0); }
     public void setDigits(int d) { s.edit().putInt("digits", Math.max(0, Math.min(2, d))).apply(); }

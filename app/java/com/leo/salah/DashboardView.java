@@ -9,6 +9,7 @@ import android.widget.TextView;
 import java.text.SimpleDateFormat;
 import java.util.Calendar;
 import java.util.Date;
+import java.util.List;
 import java.util.Locale;
 
 /**
@@ -26,6 +27,8 @@ public class DashboardView extends LinearLayout {
     private android.widget.ProgressBar fastingProgress;
     private MoonView moonView;
     private TextView eventView, fridayView;
+    /** Upcoming Islamic events in date order, cycled on eventView. */
+    private List<IslamicEvents.Upcoming> upcomingEvents;
     private PrayerTimelineView timeline;
     /** Today's six timeline node times (Fajr..Isha) in millis. */
     private final long[] nodeMs = new long[6];
@@ -234,9 +237,8 @@ public class DashboardView extends LinearLayout {
         boolean ramadan = PrayerCalc.isRamadan(c);
         ramadanCard.setVisibility(ramadan ? View.VISIBLE : View.GONE);
 
-        String ev = IslamicEvents.displayText(IslamicEvents.next(), c);
-        eventView.setText(ev);
-        eventView.setVisibility(ev.isEmpty() ? View.GONE : View.VISIBLE);
+        upcomingEvents = IslamicEvents.upcoming(c);
+        updateEventLine(System.currentTimeMillis());
         updateFridayCard(c);
 
         lastWeatherMs = 0; // refresh weather right away on day/city change
@@ -278,52 +280,19 @@ public class DashboardView extends LinearLayout {
     }
 
     /**
-     * The pill's main line rotates every ~4 s between: (a) the next prayer
-     * countdown, (b) the prayer after next (name + time), (c) the next
-     * Islamic event, when one exists. Slots with no data are skipped. Only
-     * the text changes — the pill's views and layout never do, so its size
-     * is constant. Driven by tick(): rotation runs only while a host is
-     * ticking the dashboard, no extra timer.
+     * The Islamic-event line under the date cycles every ~4 s through all
+     * upcoming Islamic events in date order, wrapping back to the first
+     * after the last; with a single upcoming event it simply stays on it.
+     * Only the text of the existing single-line view changes — no layout
+     * or size change. Driven by tick(), no extra timer. The list is
+     * (re)built by refreshDay(); the per-second call only picks the slot.
      */
-    private void updatePill(Context ctx, PrayerCalc.NextPrayer np, long now) {
-        String[] slots = new String[3];
-        int n = 0;
-        // (a) next prayer countdown
-        slots[n++] = Lang.t("🕌 " + PrayerCalc.name(ctx, np.prayer)
-                + " in " + formatHM(np.atMillis - now));
-        // (b) the prayer after next
-        try {
-            if (todayTimes != null) {
-                Calendar cc = Calendar.getInstance();
-                long ishaToday = PrayerCalc.toMillis(
-                        todayTimes[PrayerCalc.TIME_IDX[4]], cc);
-                int afterIdx;
-                double afterTime;
-                if (np.prayer < 4 && np.atMillis <= ishaToday) {
-                    afterIdx = np.prayer + 1;
-                    afterTime = todayTimes[PrayerCalc.TIME_IDX[afterIdx]];
-                } else if (np.atMillis <= ishaToday) {
-                    afterIdx = 0; // next is Isha; after it, tomorrow's Fajr
-                    afterTime = tomorrowFajrTime;
-                } else {
-                    Calendar tm = (Calendar) cc.clone();
-                    tm.add(Calendar.DATE, 1);
-                    double[] tt = PrayerCalc.timesFor(ctx, tm.get(Calendar.YEAR),
-                            tm.get(Calendar.MONTH) + 1, tm.get(Calendar.DAY_OF_MONTH));
-                    afterIdx = 1; // next is tomorrow's Fajr; then its Dhuhr
-                    afterTime = tt[PrayerCalc.TIME_IDX[1]];
-                }
-                slots[n++] = "🕌 " + PrayerCalc.name(ctx, afterIdx) + " · "
-                        + PrayerCalc.formatTime(ctx, afterTime);
-            }
-        } catch (Exception ignored) {}
-        // (c) next Islamic event
-        try {
-            IslamicEvents.Upcoming ev = IslamicEvents.next(ctx);
-            if (ev != null) slots[n++] = IslamicEvents.displayText(ev, ctx);
-        } catch (Exception ignored) {}
-
-        countdownView.setText(slots[(int) ((now / 4000) % n)]);
+    private void updateEventLine(long now) {
+        if (upcomingEvents == null) upcomingEvents = IslamicEvents.upcoming(ctx());
+        int idx = IslamicEvents.rotationIndex(now, upcomingEvents.size());
+        String ev = idx < 0 ? "" : IslamicEvents.displayText(upcomingEvents.get(idx), ctx());
+        eventView.setText(ev);
+        eventView.setVisibility(ev.isEmpty() ? View.GONE : View.VISIBLE);
     }
 
     /** "⏳ Dhuhr began 01:05 ago" — from the phase computed by updatePhase(). */
@@ -415,12 +384,14 @@ public class DashboardView extends LinearLayout {
             }
             timeline.setNow(now, next6);
 
-            // next-event pill: main line rotates (see updatePill), second
-            // line always shows the elapsed current prayer
+            // next-prayer pill: "🕌 Isha in 00:32", plus the elapsed current prayer
+            countdownView.setText(Lang.t("🕌 " + PrayerCalc.name(ctx, np.prayer)
+                    + " in " + formatHM(np.atMillis - now)));
+
             updatePhase(now);
-            updatePill(ctx, np, now);
             elapsedView.setText(elapsedText());
             elapsedView.setTextColor(0xFFB0BEC5);
+            updateEventLine(now);
             updateFridayCard(ctx);
 
             updateWeather(ctx, now);

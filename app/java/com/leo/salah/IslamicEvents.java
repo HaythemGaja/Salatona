@@ -101,6 +101,28 @@ public class IslamicEvents {
         }
     }
 
+    /** All upcoming events (today counts), nearest first, in date order. */
+    public static List<Upcoming> upcoming() { return upcoming(null); }
+
+    public static List<Upcoming> upcoming(Context c) {
+        List<Upcoming> out = new ArrayList<>();
+        for (EventInfo i : all(c)) {
+            if (i.daysFromToday < 0) continue;
+            Upcoming u = new Upcoming();
+            u.name = i.name;
+            u.nameAr = i.nameAr;
+            u.daysLeft = i.daysFromToday;
+            out.add(u);
+        }
+        return out;
+    }
+
+    /** Slot of a ~4 s rotation at nowMs; -1 when there is nothing to show. */
+    public static int rotationIndex(long nowMs, int count) {
+        if (count <= 0) return -1;
+        return (int) ((nowMs / 4000) % count);
+    }
+
     /** Every event with its nearest occurrence this Hijri year, sorted by date. */
     public static List<EventInfo> all() { return all(null); }
 

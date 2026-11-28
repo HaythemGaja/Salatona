@@ -112,6 +112,28 @@ public class CoreRegressionTest {
                 "Athan hours late (missed while off) is skipped");
         check(!AthanTiming.shouldPlayAthan(0, t0), "Unknown schedule never plays");
         check(!AthanTiming.shouldPlayAthan(-1, t0), "Missing schedule never plays");
+        // v2.4: Islamic-events line rotation (dashboard cycles coming events)
+        check(IslamicEvents.rotationIndex(0, 0) == -1, "No events: no rotation slot");
+        check(IslamicEvents.rotationIndex(0, -3) == -1, "Bad count: no rotation slot");
+        check(IslamicEvents.rotationIndex(0, 8) == 0, "Rotation starts at first event");
+        check(IslamicEvents.rotationIndex(3999, 8) == 0, "First event holds ~4 s");
+        check(IslamicEvents.rotationIndex(4000, 8) == 1, "Second event after 4 s");
+        check(IslamicEvents.rotationIndex(4000L * 7, 8) == 7, "Last event in first cycle");
+        check(IslamicEvents.rotationIndex(4000L * 8, 8) == 0, "Rotation wraps to first event");
+        check(IslamicEvents.rotationIndex(4000L * 9 + 1, 8) == 1, "Second cycle continues in order");
+        check(IslamicEvents.rotationIndex(123456, 1) == 0, "Single event always shows");
+        java.util.List<IslamicEvents.Upcoming> up = IslamicEvents.upcoming(null);
+        check(up.size() == IslamicEvents.NAMES.length, "All events are upcoming within a year");
+        boolean sorted = true, ahead = true;
+        for (int i = 0; i < up.size(); i++) {
+            if (up.get(i).daysLeft < 0) ahead = false;
+            if (i > 0 && up.get(i).daysLeft < up.get(i - 1).daysLeft) sorted = false;
+        }
+        check(ahead, "Upcoming events are today or ahead, never past");
+        check(sorted, "Upcoming events are in date order");
+        IslamicEvents.Upcoming nx = IslamicEvents.next(null);
+        check(nx != null && up.get(0).name.equals(nx.name) && up.get(0).daysLeft == nx.daysLeft,
+                "Rotation starts with the next event");
         System.out.println(checks+" language, prayer-name and Ramadan regression checks passed");
     }
 }

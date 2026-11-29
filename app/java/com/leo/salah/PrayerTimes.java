@@ -70,8 +70,8 @@ public class PrayerTimes {
         for (int i = 0; i < t.length; i++) {
             t[i] = fixHour(t[i] + tz - lng / 15.0);
         }
-        // high latitude fallback (middle of night)
-        if (Math.abs(lat) > 48) adjustHighLats(t, p);
+        // high latitude fallback (middle of night); NaN-aware, see adjustHighLats
+        adjustHighLats(t, p, lat);
         // method-specific minutes (Dubai, Turkey, Oman, Morocco…)
         if (method >= 0 && method < ADJ.length) {
             int[] a = ADJ[method];
@@ -106,7 +106,11 @@ public class PrayerTimes {
         double noon = fixHour(12 - eqt);
         double cosT = (-sinDeg(angle) - sinDeg(decl) * sinDeg(lat))
                     / (cosDeg(decl) * cosDeg(lat));
-        cosT = Math.max(-1, Math.min(1, cosT));
+        // The sun never reaches this angle (e.g. Fajr/Isha in high-latitude
+        // summer, when twilight never ends): report it as NaN instead of
+        // clamping, which used to return a bogus noon +/- 12 h time that
+        // wrapped past midnight and broke the day's ordering (B1).
+        if (cosT > 1 || cosT < -1) return Double.NaN;
         double t = Math.toDegrees(Math.acos(cosT)) / 15.0;
         return noon + (ccw ? -t : t);
     }
@@ -128,18 +132,36 @@ public class PrayerTimes {
         return new double[]{decl, q / 15.0 - RA};
     }
 
-    private static void adjustHighLats(double[] t, double[] p) {
+    /**
+     * High-latitude fallback (middle of the night). Two triggers, both
+     * explicit: a time the sun never reaches (NaN from sunAngleTime) is
+     * replaced unconditionally, at any latitude; the old
+     * "further than half the night" rule still only runs above 48 degrees,
+     * so in-domain times (|lat| &lt;= 45) are byte-identical to before.
+     * When the sun never rises/sets at all (polar day/night) there is no
+     * night to take half of, so a synthetic 12 h day centred on Dhuhr —
+     * which always exists — is used instead; Fajr/Isha then land on solar
+     * midnight, ordered and plausible. Asr's shadow angle is meaningless
+     * when the sun never rises, so it is forced through the fallback too
+     * instead of evaluating to a nonsense time.
+     */
+    private static void adjustHighLats(double[] t, double[] p, double lat) {
+        if (Double.isNaN(t[1]) || Double.isNaN(t[6])) {
+            t[3] = Double.NaN; // asr: no sunrise means no meaningful shadow
+            t[1] = t[2] - 6;   // synthetic sunrise
+            t[6] = t[2] + 6;   // synthetic sunset
+        }
         double night = timeDiff(t[6], t[1]); // sunset -> sunrise
-        double fajrDiff = 0.5 * night;
-        if (Double.isNaN(t[0]) || timeDiff(t[0], t[1]) > fajrDiff)
-            t[0] = t[1] - fajrDiff;
-        double ishaAngle = (p[4] == 1) ? 18 : p[3];
-        double ishaDiff = 0.5 * night;
-        if (Double.isNaN(t[5]) || timeDiff(t[6], t[5]) > ishaDiff)
-            t[5] = t[6] + ishaDiff;
-        double maghribDiff = 0.5 * night;
-        if (Double.isNaN(t[4]) || timeDiff(t[6], t[4]) > maghribDiff)
-            t[4] = t[6] + maghribDiff;
+        double halfNight = 0.5 * night;
+        boolean highLat = Math.abs(lat) > 48;
+        if (Double.isNaN(t[0]) || (highLat && timeDiff(t[0], t[1]) > halfNight))
+            t[0] = t[1] - halfNight;
+        if (Double.isNaN(t[5]) || (highLat && timeDiff(t[6], t[5]) > halfNight))
+            t[5] = t[6] + halfNight;
+        if (Double.isNaN(t[4]) || (highLat && timeDiff(t[6], t[4]) > halfNight))
+            t[4] = t[6] + (p[2] == 1 ? p[1] / 60.0 : 0);
+        if (Double.isNaN(t[3]))
+            t[3] = t[2] + timeDiff(t[2], t[6]) / 2;
     }
 
     private static double julianDate(int y, int m, int d) {

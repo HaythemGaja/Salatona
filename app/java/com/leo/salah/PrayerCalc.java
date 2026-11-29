@@ -42,6 +42,17 @@ public class PrayerCalc {
     /**
      * Pure conversion from solar times in UTC hours to local hours. Public and
      * Android-free so it can be exercised by the headless tests.
+     *
+     * <p>Returned hours are hours since local midnight of the given date and
+     * may fall outside [0, 24): Isha can be 24.05 (00:03 the next day) and
+     * Fajr can be negative, because the day's prayers are unwrapped in
+     * chronological order instead of each being wrapped mod 24 (the old
+     * wrap put a 24.05 Isha at 0.05, before Maghrib — B1). The unwrap is
+     * anchored on Dhuhr, which always sits near midday: walk backwards to
+     * Fajr and forwards to Isha from it. A forward walk from Fajr would
+     * cascade +24 h when Fajr itself wraps into the previous evening.
+     * {@link #toMillis} carries out-of-range hours into the right day, and
+     * {@link #formatTime} displays them mod 24.
      */
     public static double[] toLocal(double[] utc, int year, int month, int day,
                                    int dstMode, ZoneId zone) {
@@ -52,17 +63,30 @@ public class PrayerCalc {
             double h = utc[i] + Daylight.offsetHours(dstMode, at, zone);
             local[i] = ((h % 24) + 24) % 24;
         }
+        if (local[1] > local[2]) local[1] -= 24; // sunrise before dhuhr
+        if (local[0] > local[1]) local[0] -= 24; // fajr before sunrise
+        if (local[3] < local[2]) local[3] += 24; // asr after dhuhr
+        if (local[6] < local[3]) local[6] += 24; // sunset after asr
+        if (local[4] < local[6]) local[4] += 24; // maghrib at/after sunset
+        if (local[5] < local[4]) local[5] += 24; // isha after maghrib
         return local;
     }
 
+    /**
+     * Wall-clock millis for a fractional hour on the given calendar day.
+     * Hours outside [0, 24) carry into the neighbouring day (Isha at 24.05
+     * is 00:03 the next day; Fajr at -0.5 is 23:30 the previous day) instead
+     * of being dropped mod 24 — the old code mapped 23.999 to 00:00 the
+     * SAME day, before 23:00 (B2). Monotone in {@code hour}.
+     */
     public static long toMillis(double hour, Calendar day) {
         Calendar c = (Calendar) day.clone();
-        double h24 = ((hour % 24) + 24) % 24;
-        int h = (int) h24;
-        int m = (int) Math.round((h24 - h) * 60);
-        if (m == 60) { h++; m = 0; }
-        c.set(Calendar.HOUR_OF_DAY, h % 24);
-        c.set(Calendar.MINUTE, m);
+        long totalMin = Math.round(hour * 60);
+        long dayOff = Math.floorDiv(totalMin, 1440);
+        int mins = (int) Math.floorMod(totalMin, 1440);
+        c.add(Calendar.DATE, (int) dayOff);
+        c.set(Calendar.HOUR_OF_DAY, mins / 60);
+        c.set(Calendar.MINUTE, mins % 60);
         c.set(Calendar.SECOND, 0);
         c.set(Calendar.MILLISECOND, 0);
         return c.getTimeInMillis();
@@ -92,7 +116,7 @@ public class PrayerCalc {
 
     /** "7:04 PM" style (24-hour when the TV asks for it). */
     public static String formatTime(Context c, double hour) {
-        int h = (int) hour;
+        int h = (int) Math.floor(hour);
         int m = (int) Math.round((hour - h) * 60);
         if (m == 60) { h++; m = 0; }
         h = ((h % 24) + 24) % 24;
@@ -109,7 +133,7 @@ public class PrayerCalc {
 
     /** 12-hour fallback for code without a Context. */
     public static String formatTime(double hour) {
-        int h = (int) hour;
+        int h = (int) Math.floor(hour);
         int m = (int) Math.round((hour - h) * 60);
         if (m == 60) { h++; m = 0; }
         h = ((h % 24) + 24) % 24;

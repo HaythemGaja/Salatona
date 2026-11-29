@@ -8,7 +8,33 @@ compass, tasbih counter, post-prayer duas, and a Ramadan Suhoor/Iftar card.
 - Package: `com.leo.salah` (upgrades existing installs in place)
 - Prayer times: on-device PrayTimes engine (no API key)
 - Weather: Open-Meteo hourly forecast (free, no API key)
-- Current source release: v2.6 (versionCode 35)
+- Current source release: v2.7 (versionCode 36)
+
+## What is new in 2.7
+
+High-latitude prayer times, fixed worldwide — plus weather that follows
+the city:
+
+- **Isha no longer disappears in high-latitude summer (B1).** In London
+  Isha used to wrap past midnight and land before Maghrib, so the app
+  skipped it entirely — no Isha on the timeline, no Isha athan. The
+  engine now detects when the sun never reaches the Fajr/Isha angle and
+  falls back to the middle-of-the-night rule, and times that cross local
+  midnight carry into the next day instead of wrapping (London Isha is
+  now 00:03 the next day). Verified ordered for the full year in London,
+  Reykjavik, Oslo and Tromsø across all 14 calculation methods, on a
+  worldwide lat/lon grid, and even at the poles. Tripoli and the other
+  in-domain cities are byte-identical to v2.6.
+- **Times at the 24:00 boundary round correctly (B2).** A prayer at
+  23:59:30+ used to map to 00:00 the *same* day (before 23:00); it now
+  maps to 00:00 the next day.
+- **Weather follows the city.** Changing city used to keep showing the
+  old city's weather for up to 30 minutes (3 hours for the hourly
+  forecast) because the cache only checked its age. The cache is now
+  keyed by coordinates too, so a city change refetches immediately.
+- Every bug ever fixed now has a property test (552,941 checks), and the
+  invariants are proven or filed with counterexamples in
+  `test/headless/INVARIANTS.md`.
 
 ## What is new in 2.6
 

@@ -11,8 +11,8 @@ APP="$PWD/app"
 OUT="$PWD/build/out"
 KEYSTORE="${KEYSTORE:-$PWD/../debug.keystore}"
 APK_NAME="LeoSalah.apk"
-VER_CODE=35
-VER_NAME="2.6"
+VER_CODE=36
+VER_NAME="2.7"
 
 rm -rf "$OUT"
 mkdir -p "$OUT/gen" "$OUT/classes" "$OUT/dex"

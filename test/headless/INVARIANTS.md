@@ -1,12 +1,12 @@
 # Salatona — invariants: proven or counterexample (slim audit, sections 3–4)
 
-Property tests: `test/headless/PropertyTests.java` (159,310 checks) +
+Property tests: `test/headless/PropertyTests.java` (552,941 checks) +
 `test/headless/CoreRegressionTest.java` (118) + `test/DstTest.java` (84),
 all green on `slim` via `test/run-headless.py`. Sweeps below were run as
 scratch programs in `/tmp/sweep` (not committed); the headline
 counterexamples are also documented as assertions on current behaviour at
-the bottom of `PropertyTests.java` (section "FILED BUGS") — invert them
-when the bug is fixed, do not delete silently.
+the bottom of `PropertyTests.java` (section "FILED BUGS") — B1/B2 were
+inverted to assert the FIXED behaviour in v2.7, B3-B5 remain filed.
 
 Backup/restore keys (task 3l): **no such code exists in this repo.**
 `grep -ri backup/restore app/java` finds only a radio fallback URL
@@ -16,7 +16,7 @@ Backup/restore keys (task 3l): **no such code exists in this repo.**
 
 | Invariant | Verdict | Evidence / bounds |
 |---|---|---|
-| Prayer times strictly increasing within a day | **COUNTEREXAMPLE — B1 (filed)** | London 2026-05-23, default method MWL: local `[Fajr 0.95, Sunrise 4.97, Dhuhr 12.95, Asr 17.22, Maghrib 20.94, Isha 0.057]` — Isha (23:59 UTC) wraps past midnight local, so Isha < Maghrib. 62 violating days in London in 2026 (doy 143–204, May 23–Jul 23, MWL, any ordering violation); Reykjavik 636/13440 and London 220/13440 combos in the matched-city sweep; violations start at \|lat\| = 48 (26/672 at lat 48, 0/672 at lat 45). Also Reykjavik 2026-06-13 Turkey method: Maghrib itself wraps (`0.027`, sunset 23.91 + 7-min Turkey adjustment) and Fajr == Isha == 1.46. Root cause: `sunAngleTime` clamps `cosT` to [-1,1] when the sun never reaches the angle (astronomical twilight never ends), returning a near-midnight degenerate value; `adjustHighLats` does not trigger because `timeDiff(sunset, isha)` (3.68 h) is under half the night (4.04 h). Consequence: `toMillis` places the wrapped Isha at ~00:03 the *same* calendar day, so `next()` skips Isha after Maghrib and `AthanScheduler` never arms the Isha athan (guard `at > now + 30 s` filters it). **Proven domain: \|lat\| ≤ 45** (400 random lat/lng/method/date combos + 8 matched cities + Tripoli full-year × 14 methods: zero violations). Tripoli itself: zero violations, full-year, all methods. |
+| Prayer times strictly increasing within a day | **PROVEN globally (v2.7 fixed B1)** | Before the fix: London 2026-05-23 MWL local `[Fajr 0.95, Sunrise 4.97, Dhuhr 12.95, Asr 17.22, Maghrib 20.94, Isha 0.057]` — Isha wrapped past midnight; 62 violating days in London in 2026 (MWL); 676/5110 London, 1951/5110 Reykjavik, 1557/5110 Oslo, 2932/5110 Tromso violating combos full-year × 14 methods; grid 4788/24024. After the fix (v2.7: NaN instead of clamping in `sunAngleTime`, middle-of-night fallback + synthetic 12 h day centred on Dhuhr for polar day/night, Dhuhr-anchored unwrap in `toLocal`): **zero violations** — London/Reykjavik/Oslo/Tromso full-year × 14 methods (20,440 combos), global grid lat −80..80 step 5° × lon −180..180 step 30° × solstices/equinoxes × 14 methods (24,024 combos), poles ±85/±89/±90 at both solstices × 14 methods. London 2026-05-23 MWL is now `[0.954, 4.971, 12.954, 17.221, 20.936, 24.057]` (Isha 00:03 next day); London 2026-06-21 `[1.037, 4.718, 13.037, 17.417, 21.355, 25.037]`; Reykjavik 2026-06-13 Turkey `[1.463, 2.877, 13.546, 18.393, 24.049, 25.463]`; Tromso 2026-06-21 `[0.765, 6.765, 12.765, 15.765, 18.765, 24.765]`, 2026-12-21 `[−0.301, 5.699, 11.699, 14.699, 17.699, 23.699]` (Fajr 23:42 previous day — the polar-night convention). Tripoli (+ New York, Mecca, Jakarta, Sydney, Cape Town) full-year × 14 methods **byte-identical to the v2.6 baseline** (SHA-256 pinned in the (j2) tests). Known limitation (theoretical, not observed): `toLocal` evaluates the zone offset at the fixHour-wrapped UTC instant, so a Fajr whose true instant is just before UTC midnight could use the offset from a day later if a DST transition fell in between — requires a transition within ~1 h of UTC midnight on a day when Fajr is within ~1 h of UTC midnight (high-lat summer vs spring/autumn transitions: no overlap in practice). |
 | `PrayerCalc.next()` always returns a future time | **PROVEN in-domain; COUNTEREXAMPLE out-of-domain — B5 (filed, documented)** | 2,000 random `now` across today (Tripoli): 0 violations. Proof sketch: today's prayers are checked with a 60 s grace, else tomorrow's Fajr, which is always after any `now` within today. Out-of-domain: `now` = today + 2 d returns tomorrow's Fajr, which is in the past relative to `now` (2026-11-30T04:24Z vs `now` 2026-11-30T23:00Z) — `next()` takes the day from the wall clock, not from its `now` argument. All callers pass current time, so this is a precondition note, not a live bug. |
 | `Lang.num()` idempotent in a fixed digit mode; Eastern→Western→Eastern round-trip | **PROVEN** | 300 random 20-digit strings × modes {follow, Eastern, Western}: idempotence and round-trip hold. Argument: the digit map is a bijection on the three digit blocks (Western, Eastern U+0660–9, Persian U+06F0–9). |
 | `Lang.t()` total: never throws, never null | **PROVEN for non-null input; contract note for null** | 3,000 fuzz strings (Arabic, Eastern/Persian digits, emoji, regex metachars, newlines, lone surrogates) + hostile list + a 20 k-char input: no throw, no null. `t(null)` returns `null` (same as `num(null)`) and `t("")` returns `""` — that is the current contract, not a bug. The pre-fix API-28 cause is covered by a source assertion (no `UNICODE_CHARACTER_CLASS` in `Lang.java`); the fuzz half cannot fail pre-fix code on a desktop JVM because the JVM accepts that flag — only Android API 28 throws. |
@@ -28,15 +28,18 @@ Backup/restore keys (task 3l): **no such code exists in this repo.**
 | `IslamicEvents.upcoming()` sorted by `daysLeft`, no duplicates | **PROVEN for the current table** | Offsets −2..+2: size 8, `daysLeft ≥ 0`, sorted, unique names and unique `daysLeft`. Argument: one entry per `EVENTS` row, dates distinct. Gemini caveat: uniqueness of `daysLeft` depends on the table having distinct (month, day) pairs — true today; a future event added on an already-used Hijri date would tie on `daysLeft` (names would still be unique). |
 | `RamadanWindow` boundaries consistent, no off-by-one | **PROVEN** | 500 random windows: `isFasting ⟺ fajr ≤ now < maghrib` (given `maghrib > fajr`); `progress` ∈ [0,1000], 0 at/before Fajr, 1000 at/after Maghrib, monotone, 500 at halfway. Hijri years 1447–1449 × offsets −2..+2: pre-Ramadan / last-day / Eid boundaries all agree with a direct `HijrahDate` lookup; offset equivalence `tomorrowIsRamadan(d, off) == tomorrowIsRamadan(d+off, 0)` holds. Degenerate windows (`maghrib ≤ fajr`) are safe: no fasting, progress 0, no division by zero. DST: progress uses elapsed millis, verified across the US spring-forward day. |
 | Stale athan skipped (5-min grace) | **PROVEN** | 1,000 random (scheduled, now) pairs match `scheduled > 0 && now − scheduled ≤ GRACE_MS`; exact boundary: `GRACE_MS` plays, `GRACE_MS + 1` skips. Early delivery plays by design (alarms are armed ≤ 2 days ahead). |
-| Other invariants found while reading | — | `Lang.num()` on forecast strings: every timeline number goes through `Lang.num()` (`PrayerTimelineView` lines 214/238/241/245/248) — property-tested on the exact strings built there. `IslamicEvents.rotationIndex`: cycles every slot, repeats each full cycle, single event always slot 0. `PrayerCalc.toMillis` minute-rounding: see B2. |
+| `PrayerCalc.toMillis` monotone in its hour argument | **PROVEN (v2.7 fixed B2)** | Before: `toMillis(23.999)` = 2026-06-15T00:00Z, *before* `toMillis(23.0)` = 23:00Z — the `m == 60 → h++; h % 24` step dropped the day increment. After: `toMillis` carries the day (`floorDiv(totalMin, 1440)`), so 23.999 = 2026-06-16T00:00Z; strictly increasing over a per-minute sweep from −1 h to 25 h; 24.057 → next day 00:03, −0.5 → previous day 23:30. `formatTime` uses `Math.floor` so out-of-range hours display correctly (24.057 → "12:03 AM", −0.5 → "11:30 PM"). |
+| Weather follows the city (request + cache) | **PROVEN (v2.7 fixed stale-city cache)** | One source of truth: `Prefs.lat()/lng()` feeds both `PrayerCalc.timesFor` and `Weather.fetch` (via `Weather.requestUrl`, pure and tested). Displayed city name is the same `Prefs.cityName()` row. Bug found by the audit: the weather cache was keyed on TTL alone, so changing city served the old city's weather for up to 30 min (3 h for hourly forecasts). Fixed: the fetch stores its lat/lng; `load()`/`hourlyAt()` treat a coords mismatch (or a pre-fix cache without coords) as a miss and refetch. Offline fallback unchanged (a failed fetch still returns the stale cached reading rather than nothing). Property-tested in (w): URL carries the exact stored coords for 200 random cities; changing city changes the URL; `cacheValid` matches its definition on 300 random coord pairs (fresh + same coords → valid; different coords or stale → invalid). `hourlyAt`'s JSON-parsing path is not headless-runnable (no JSON parser in the harness), so its coords gate is covered by the `cacheValid` predicate it calls, not by an end-to-end test. |
+| Other invariants found while reading | — | `Lang.num()` on forecast strings: every timeline number goes through `Lang.num()` (`PrayerTimelineView` lines 214/238/241/245/248) — property-tested on the exact strings built there. `IslamicEvents.rotationIndex`: cycles every slot, repeats each full cycle, single event always slot 0. |
 
 ## Filed bugs (do not fix silently)
 
-- **B1 — Isha wraps past midnight at |lat| ≥ 48 in summer; ordering breaks, Isha athan silently skipped.**
-  Concrete: London 2026-05-23, MWL: Isha local 0.057 < Maghrib 20.94. Also Reykjavik 2026-06-13, Turkey: Maghrib 0.027, Fajr == Isha == 1.46.
-  Fix direction (not attempted): clamp/wrap-aware handling — e.g. treat a wrapped Isha as next-day 24 + x in the timeline/`toMillis` path, or a high-latitude fallback that actually triggers when the angle is never reached (check reachability, not just `timeDiff` vs half-night).
-- **B2 — `PrayerCalc.toMillis` non-monotone at the 24:00 boundary.**
-  Concrete: `toMillis(23.999, 2026-06-15T12:00Z)` = 2026-06-15T00:00Z, *before* `toMillis(23.0)` = 23:00Z. The `m == 60 → h++; h % 24` step drops the day increment. Reachable whenever a real prayer time lands in [23:59:30, 24:00) — the same wrap family as B1 (a time crossing midnight). Fix direction: carry the overflow into the next calendar day.
+- **B1 — FIXED in v2.7.** Isha wrapped past midnight at |lat| ≥ 48 in summer; ordering broke, Isha athan silently skipped.
+  Was: London 2026-05-23, MWL: Isha local 0.057 < Maghrib 20.94. Also Reykjavik 2026-06-13, Turkey: Maghrib 0.027, Fajr == Isha == 1.46.
+  Fix: `sunAngleTime` returns NaN when the sun never reaches the angle (no clamp); `adjustHighLats` applies the middle-of-night rule to NaN values at any latitude (diff rule still gated > 48°), with a synthetic 12 h day centred on Dhuhr when the sun never rises/sets and Asr forced through the fallback when there is no sunrise; `toLocal` unwraps the day anchored on Dhuhr so Isha can be 24.057. Now: London 2026-05-23 MWL `[0.954, 4.971, 12.954, 17.221, 20.936, 24.057]`; zero ordering violations full-year × 14 methods for London/Reykjavik/Oslo/Tromso, global grid 24,024 combos, poles ±85/±89/±90. Tripoli byte-identical (SHA-256 pinned in tests).
+- **B2 — FIXED in v2.7.** `PrayerCalc.toMillis` non-monotone at the 24:00 boundary.
+  Was: `toMillis(23.999, 2026-06-15T12:00Z)` = 2026-06-15T00:00Z, *before* `toMillis(23.0)` = 23:00Z. The `m == 60 → h++; h % 24` step dropped the day increment.
+  Fix: `toMillis` carries the day (`floorDiv(totalMin, 1440)`). Now 23.999 = 2026-06-16T00:00Z; strictly increasing over a per-minute sweep from −1 h to 25 h.
 - **B3 — `WindMath.*` return NaN for NaN input** (`leanAmount`, `swayAmp`, `swaySpeed`, `cloudDriftPxPerFrame`, `leanX`). Unreachable from Open-Meteo JSON; a `Float.isNaN` guard would close it.
 - **B4 — `AthanTiming.shouldPlayAthan` overflows for absurd `long` values.**
   Concrete: `shouldPlayAthan(Long.MAX_VALUE, -1)` returns `true` (`now − scheduled` overflows to `Long.MIN_VALUE`). Practically unreachable (epoch millis ~1.7e12 vs `Long.MAX_VALUE` ~9.2e18). Fix direction: compare with subtraction-free logic if ever hardened.
@@ -74,3 +77,20 @@ involution, NaN propagation, overflow reachability, Ramadan monotonicity,
 `next()` out-of-domain). On `upcoming()` uniqueness it raised the
 hypothetical duplicate-date event — noted in the table above; the actual
 table has distinct dates. Gemini was available (no 503 this time).
+
+## Gemini second opinion — v2.7 fix design (before finalising)
+
+Consulted on the B1/B2 fix design: AGREE the NaN + middle-of-night +
+synthetic-day approach is sound (Dhuhr never NaN, so it anchors the
+synthetic day); AGREE `toMillis` day-carry is DST-safe (add DATE, then set
+wall-clock fields). Two catches adopted: (1) **anchor the `toLocal`
+unwrap on Dhuhr** — a forward walk from Fajr cascades +24 h when Fajr
+itself wraps into the previous evening (e.g. negative UTC offsets);
+(2) **force Asr to NaN when there is no sunrise/sunset** — its shadow
+angle can otherwise evaluate to a nonsense time in polar night. Also
+adopted: gate the "further than half the night" branches on |lat| > 48
+(NaN branches unconditional) so in-domain times stay byte-identical.
+DST note considered and dismissed: `toLocal` evaluates the zone offset
+at each prayer's own UTC instant, so the wall-clock reading is exact;
+the residual is only the wrapped-Fajr instant edge, noted in the
+ordering row above.

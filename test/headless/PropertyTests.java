@@ -5,6 +5,7 @@ import android.app.PendingIntent;
 import android.content.Intent;
 import java.io.*;
 import java.nio.file.*;
+import java.security.MessageDigest;
 import java.time.*;
 import java.time.chrono.HijrahDate;
 import java.time.temporal.ChronoField;
@@ -29,9 +30,12 @@ import java.util.*;
  *   recording stubs added to test/run-headless.py (AlarmManager,
  *   PendingIntent, Intent, BroadcastReceiver, Build) plus stub
  *   MainActivity/AthanOverlayService classes used only at compile time.
- * - Prayer-time ordering holds only for |lat| <= ~45. The London/Reykjavik
- *   summer counterexamples are documented as filed bugs at the bottom of
- *   this file (assertions on the CURRENT behaviour, to be inverted on fix).
+ * - Prayer-time ordering now holds globally (v2.7 fixed B1/B2): the
+ *   (j2) section sweeps a lat/lon grid, full-year London/Reykjavik/Oslo/
+ *   Tromso and the poles, and pins Tripoli (+ 5 in-domain cities)
+ *   byte-identical to the v2.6 baseline by SHA-256. B1/B2 are asserted as
+ *   FIXED at the bottom of this file; B3-B5 remain filed bugs (assertions
+ *   on current behaviour).
  */
 public class PropertyTests {
     private static int checks;
@@ -409,7 +413,7 @@ public class PropertyTests {
                             + " m" + method + " asr" + asr + " dst" + dst + " loc=" + Arrays.toString(loc));
             }
         }
-        // random latitudes inside the proven domain |lat| <= 45, fixed-offset zones
+        // random latitudes, fixed-offset zones (subset of the (j2) global grid)
         for (int trial = 0; trial < 400; trial++) {
             double lat = -45 + RND.nextDouble() * 90, lng = -180 + RND.nextDouble() * 360;
             int y = 2026 + RND.nextInt(2), m = 1 + RND.nextInt(12), d = 1 + RND.nextInt(28);
@@ -444,6 +448,124 @@ public class PropertyTests {
             }
         }
         System.out.println("  (j) DST/timezone: 8 matched cities x random + 400 random |lat|<=45 + transition sweep + Tripoli full year (" + tripoliDays + " days x 14 methods)");
+
+        // ================= (j2) global ordering (B1 fix, v2.7) =================
+        // Headline cases: Isha lands after Maghrib, on the next calendar day.
+        {
+            double[] utc = PrayerTimes.getTimes(2026, 5, 23, 51.5, -0.12, 0, PrayerTimes.MWL, 0, tune);
+            double[] loc = PrayerCalc.toLocal(utc, 2026, 5, 23, Daylight.AUTO, ZoneId.of("Europe/London"));
+            check(loc[4] < loc[5], "(j2) London 2026-05-23 MWL Isha after Maghrib");
+            check(Math.abs(loc[5] - 24.057) < 0.01, "(j2) London Isha is 24.057 (00:03 next day), got " + loc[5]);
+            double[] utc21 = PrayerTimes.getTimes(2026, 6, 21, 51.5, -0.12, 0, PrayerTimes.MWL, 0, tune);
+            double[] loc21 = PrayerCalc.toLocal(utc21, 2026, 6, 21, Daylight.AUTO, ZoneId.of("Europe/London"));
+            for (int i = 0; i < 5; i++) check(loc21[i] < loc21[i + 1], "(j2) London 2026-06-21 ordered");
+            check(Math.abs(loc21[0] - loc21[5]) > 1, "(j2) London solstice Fajr != Isha (no clamp collapse)");
+            double[] utcR = PrayerTimes.getTimes(2026, 6, 13, 64.1466, -21.9426, 0, PrayerTimes.TURKEY, 0, tune);
+            double[] locR = PrayerCalc.toLocal(utcR, 2026, 6, 13, Daylight.AUTO, ZoneId.of("Atlantic/Reykjavik"));
+            for (int i = 0; i < 5; i++) check(locR[i] < locR[i + 1], "(j2) Reykjavik 2026-06-13 Turkey ordered");
+            Calendar londonDay = Calendar.getInstance(TimeZone.getTimeZone("Europe/London"));
+            londonDay.set(2026, Calendar.MAY, 23, 12, 0, 0); londonDay.set(Calendar.MILLISECOND, 0);
+            check(PrayerCalc.toMillis(loc[5], londonDay) > PrayerCalc.toMillis(loc[4], londonDay),
+                    "(j2) toMillis puts London Isha after Maghrib");
+        }
+        // toMillis is monotone across the 24:00 boundary (B2 fix)
+        {
+            Calendar calB = Calendar.getInstance(TimeZone.getTimeZone("UTC"));
+            calB.set(2026, 5, 15, 12, 0, 0); calB.set(Calendar.MILLISECOND, 0);
+            check(PrayerCalc.toMillis(23.999, calB) > PrayerCalc.toMillis(23.0, calB), "(j2) B2 fixed: toMillis monotone at 24:00");
+            check(PrayerCalc.toMillis(23.999, calB) == PrayerCalc.toMillis(24.0, calB), "(j2) B2 fixed: 23.999 == 24.0 (next-day 00:00)");
+            check(PrayerCalc.toMillis(-0.5, calB) == PrayerCalc.toMillis(23.5, calB) - 24 * 3600_000L, "(j2) negative hour is previous day 23:30");
+            long prevMs = Long.MIN_VALUE;
+            for (int k = -60; k <= 1500; k++) {
+                long ms = PrayerCalc.toMillis(k / 60.0, calB);
+                check(ms > prevMs, "(j2) toMillis strictly increasing at k=" + k);
+                prevMs = ms;
+            }
+            check(PrayerCalc.formatTime(24.057).equals("12:03 AM"), "(j2) formatTime(24.057) is 12:03 AM, got " + PrayerCalc.formatTime(24.057));
+            check(PrayerCalc.formatTime(-0.5).equals("11:30 PM"), "(j2) formatTime(-0.5) is 11:30 PM, got " + PrayerCalc.formatTime(-0.5));
+        }
+        // Full-year x all methods for the high-latitude cities
+        // (before the fix: London 676, Reykjavik 1951, Oslo 1557, Tromso 2932 violating combos)
+        Object[][] hiCities = {{51.5, -0.12, "Europe/London"}, {64.1466, -21.9426, "Atlantic/Reykjavik"},
+                {59.9139, 10.7522, "Europe/Oslo"}, {69.6492, 18.9560, "Europe/Oslo"}};
+        LocalDate d0 = LocalDate.of(2026, 1, 1);
+        for (Object[] city : hiCities) {
+            for (int doy = 0; doy < 365; doy++) {
+                LocalDate d = d0.plusDays(doy);
+                for (int method = 0; method < 14; method++) {
+                    double[] utc = PrayerTimes.getTimes(d.getYear(), d.getMonthValue(), d.getDayOfMonth(),
+                            (Double) city[0], (Double) city[1], 0, method, 0, tune);
+                    double[] loc = PrayerCalc.toLocal(utc, d.getYear(), d.getMonthValue(), d.getDayOfMonth(),
+                            Daylight.AUTO, ZoneId.of((String) city[2]));
+                    for (int i = 0; i < 5; i++)
+                        check(loc[i] < loc[i + 1], "(j2) ordered " + city[2] + " doy=" + (doy + 1) + " m" + method);
+                }
+            }
+        }
+        // Global grid: lat -80..80 step 5, lon -180..180 step 30, solstices/equinoxes, all methods
+        // (before the fix: 4788/24024 violating combos)
+        int[][] gridDates = {{2026, 3, 20}, {2026, 6, 21}, {2026, 9, 22}, {2026, 12, 21}};
+        for (int lat = -80; lat <= 80; lat += 5) {
+            for (int lon = -180; lon <= 180; lon += 30) {
+                ZoneId zone = ZoneId.ofOffset("UTC", ZoneOffset.ofHours((int) Math.round(lon / 15.0)));
+                for (int[] dm : gridDates) {
+                    for (int method = 0; method < 14; method++) {
+                        double[] utc = PrayerTimes.getTimes(dm[0], dm[1], dm[2], lat, lon, 0, method, 0, tune);
+                        double[] loc = PrayerCalc.toLocal(utc, dm[0], dm[1], dm[2], Daylight.AUTO, zone);
+                        for (int i = 0; i < 7; i++) check(Double.isFinite(loc[i]), "(j2) finite grid lat=" + lat + " lon=" + lon);
+                        for (int i = 0; i < 5; i++)
+                            check(loc[i] < loc[i + 1], "(j2) ordered grid lat=" + lat + " lon=" + lon + " " + dm[0] + "-" + dm[1] + "-" + dm[2] + " m" + method);
+                    }
+                }
+            }
+        }
+        // Poles: even +/-90 at both solstices order (synthetic-day fallback)
+        for (double lat : new double[]{85, -85, 89, -89, 90, -90}) {
+            for (int[] dm : new int[][]{{2026, 6, 21}, {2026, 12, 21}}) {
+                for (int method = 0; method < 14; method++) {
+                    double[] utc = PrayerTimes.getTimes(dm[0], dm[1], dm[2], lat, 0, 0, method, 0, tune);
+                    double[] loc = PrayerCalc.toLocal(utc, dm[0], dm[1], dm[2], Daylight.AUTO, ZoneOffset.ofHours(0));
+                    for (int i = 0; i < 5; i++)
+                        check(loc[i] < loc[i + 1], "(j2) ordered pole lat=" + lat + " " + dm[0] + "-" + dm[1] + "-" + dm[2] + " m" + method);
+                }
+            }
+        }
+        // Tripoli (+ 5 other in-domain cities) byte-identical to the v2.6 baseline:
+        // regenerate the canonical full-year x 14-method dump and compare SHA-256.
+        {
+            String[] names = {"Tripoli", "NewYork", "Mecca", "Jakarta", "Sydney", "CapeTown"};
+            double[][] lls = {{32.9003, 13.1858}, {40.7128, -74.0060}, {21.4225, 39.8262},
+                    {-6.2088, 106.8456}, {-33.8688, 151.2093}, {-33.9249, 18.4241}};
+            String[] zones = {"Africa/Tripoli", "America/New_York", "Asia/Riyadh", "Asia/Jakarta",
+                    "Australia/Sydney", "Africa/Johannesburg"};
+            String[] hashes = {"5637d8e44bce29d784f437f5fb7d8db7ff69d2de123b3136f8d2c5b0cd5859d1",
+                    "9a0b53b7361ffa506949478e26a7c52015e550463d02518b8910eb06643ddee2",
+                    "b38244c90c2c3369eb13aa86f6c8bffa85e7ec98aa099f6df2e0ca732c1184ee",
+                    "5f018197ec656c0fe72f1d7c798117edf52cd127b939c088f7b33afbf799df46",
+                    "fbe282a8eb963e1c54661de1cfde317811b25b4ab51ace1c3198c7f314c00dd4",
+                    "cc8ad881dec393053c986886632ba0956ca0d4eff44bd37afae0825e6217c765"};
+            MessageDigest md = MessageDigest.getInstance("SHA-256");
+            for (int ci = 0; ci < names.length; ci++) {
+                StringBuilder sb = new StringBuilder();
+                for (int doy = 0; doy < 365; doy++) {
+                    LocalDate d = d0.plusDays(doy);
+                    for (int method = 0; method < 14; method++) {
+                        double[] utc = PrayerTimes.getTimes(d.getYear(), d.getMonthValue(), d.getDayOfMonth(),
+                                lls[ci][0], lls[ci][1], 0, method, 0, tune);
+                        double[] loc = PrayerCalc.toLocal(utc, d.getYear(), d.getMonthValue(), d.getDayOfMonth(),
+                                Daylight.AUTO, ZoneId.of(zones[ci]));
+                        sb.append(String.format(Locale.US, "%03d %02d %.6f %.6f %.6f %.6f %.6f %.6f%n",
+                                doy + 1, method, loc[0], loc[1], loc[2], loc[3], loc[4], loc[5]));
+                    }
+                }
+                byte[] digest = md.digest(sb.toString().getBytes("UTF-8"));
+                StringBuilder hex = new StringBuilder();
+                for (byte b : digest) hex.append(String.format("%02x", b));
+                check(hex.toString().equals(hashes[ci]),
+                        "(j2) " + names[ci] + " times byte-identical to v2.6 baseline");
+            }
+        }
+        System.out.println("  (j2) global ordering: London/Reykjavik/Oslo/Tromso full-year x 14 methods + grid + poles + 6-city baseline hashes");
 
         // ================= (k) Hijri offset + Ramadan window =================
         for (int trial = 0; trial < 500; trial++) {
@@ -600,28 +722,88 @@ public class PropertyTests {
         p.setHijriOffset(0);
         System.out.println("  (inv) next() future x2000, flip identity x36 states, num() idempotence/round-trip x300, upcoming() sorted/dedup");
 
+        // ================= (w) weather follows the city =================
+        // (w1) the request URL carries exactly the stored coordinates
+        for (int trial = 0; trial < 200; trial++) {
+            double lat = -90 + RND.nextDouble() * 180, lng = -180 + RND.nextDouble() * 360;
+            String url = Weather.requestUrl(lat, lng);
+            check(url.contains("latitude=" + String.format(Locale.US, "%.4f", lat)), "(w) request URL has the latitude");
+            check(url.contains("longitude=" + String.format(Locale.US, "%.4f", lng)), "(w) request URL has the longitude");
+        }
+        // (w2) prayer times and weather read the SAME stored coordinates, and
+        // changing the city changes the weather request (and the displayed name)
+        {
+            Context ctxW = new Context();
+            Prefs prefsW = new Prefs(ctxW);
+            prefsW.setCity("Tripoli", "Libya", 32.9003, 13.1858);
+            String urlTripoli = Weather.requestUrl(prefsW.lat(), prefsW.lng());
+            check(urlTripoli.contains("latitude=32.9003") && urlTripoli.contains("longitude=13.1858"),
+                    "(w) Tripoli request URL matches stored coords");
+            double[] utcTripoli = PrayerTimes.getTimes(2026, 6, 15, prefsW.lat(), prefsW.lng(), 0, PrayerTimes.MWL, 0, tune);
+            double[] locTripoli = PrayerCalc.toLocal(utcTripoli, 2026, 6, 15, Daylight.AUTO, ZoneId.of("Africa/Tripoli"));
+            for (int i = 0; i < 5; i++) check(locTripoli[i] < locTripoli[i + 1], "(w) Tripoli times ordered for the same coords");
+            prefsW.setCity("London", "United Kingdom", 51.5074, -0.1278);
+            String urlLondon = Weather.requestUrl(prefsW.lat(), prefsW.lng());
+            check(!urlLondon.equals(urlTripoli), "(w) changing city changes the weather request");
+            check(urlLondon.contains("latitude=51.5074") && urlLondon.contains("longitude=-0.1278"),
+                    "(w) London request URL matches the new stored coords");
+            check(prefsW.cityName().equals("London"), "(w) displayed city name follows the same setCity");
+        }
+        // (w3) the cache decision: fresh + same coords -> usable; a city
+        // change invalidates even a fresh cache; stale invalidates even
+        // for the same coords
+        {
+            long now = 1_800_000_000_000L, maxAge = 30 * 60 * 1000L;
+            check(Weather.cacheValid(now - 1000, now, maxAge, 32.9003, 13.1858, 32.9003, 13.1858),
+                    "(w) fresh same-city cache is valid");
+            check(!Weather.cacheValid(now - 1000, now, maxAge, 32.9003, 13.1858, 51.5074, -0.1278),
+                    "(w) fresh cache for the OLD city is invalid after a city change");
+            check(!Weather.cacheValid(now - maxAge, now, maxAge, 32.9003, 13.1858, 32.9003, 13.1858),
+                    "(w) stale same-city cache is invalid");
+            check(Weather.cacheValid(now - maxAge + 1, now, maxAge, 32.9003, 13.1858, 32.9003, 13.1858),
+                    "(w) cache 1 ms before expiry is still valid");
+            check(!Weather.cacheValid(now - 1000, now, maxAge, 32.9003, 13.1858, 32.9003 + 0.001, 13.1858),
+                    "(w) coords 0.001 deg off are a different city");
+            check(Weather.cacheValid(now - 1000, now, maxAge, 32.9003, 13.1858, 32.9003 + 0.00001, 13.1858),
+                    "(w) coords within rounding tolerance still match");
+            check(!Weather.cacheValid(now - 1000, now, 3 * 3600 * 1000L, 32.9003, 13.1858, 51.5074, -0.1278),
+                    "(w) hourly cache also invalid after a city change");
+            for (int trial = 0; trial < 300; trial++) {
+                double lat = -90 + RND.nextDouble() * 180, lng = -180 + RND.nextDouble() * 360;
+                double lat2 = lat + (RND.nextBoolean() ? 0 : (RND.nextDouble() - 0.5) * 2);
+                double lng2 = lng + (RND.nextBoolean() ? 0 : (RND.nextDouble() - 0.5) * 2);
+                boolean expect = Math.abs(lat - lat2) < 1e-4 && Math.abs(lng - lng2) < 1e-4;
+                check(Weather.cacheValid(now - 1000, now, maxAge, lat, lng, lat2, lng2) == expect,
+                        "(w) cacheValid matches its definition on random coords");
+            }
+        }
+        System.out.println("  (w) weather follows the city: request URL + cache invalidation on city change");
+
         // ================= FILED BUGS (current behaviour, asserted to document it) ============
-        // These assert the BUGGY behaviour found by the sweeps. If the bug is
-        // fixed, invert the assertion. See test/headless/INVARIANTS.md.
-        // B1: Isha wraps past midnight in high-latitude summer — ordering breaks.
+        // B1/B2 were fixed in v2.7: their assertions below now assert the FIXED
+        // behaviour (inverted on fix, per the note that used to be here).
+        // B3-B5 are still filed bugs. See test/headless/INVARIANTS.md.
+        // B1 FIXED (v2.7): Isha no longer wraps past midnight — it lands at
+        // 24.057 (00:03 the next day) and toMillis carries it there, so
+        // next() and the scheduler see it. The full sweeps are in (j2).
         {
             int[] tuneB = new int[7];
             double[] utc = PrayerTimes.getTimes(2026, 5, 23, 51.5, -0.12, 0, PrayerTimes.MWL, 0, tuneB);
             double[] loc = PrayerCalc.toLocal(utc, 2026, 5, 23, Daylight.AUTO, ZoneId.of("Europe/London"));
-            check(!(loc[4] < loc[5]), "BUG-B1 documents: London 2026-05-23 MWL Isha (" + loc[5] + ") wraps before Maghrib (" + loc[4] + ")");
-            // the wrapped Isha maps onto 00:03 the SAME calendar day — ~21 h early —
-            // so the timeline, next-prayer and scheduler all treat Isha as already past
+            check(loc[4] < loc[5], "B1 FIXED: London 2026-05-23 MWL Isha (" + loc[5] + ") is after Maghrib (" + loc[4] + ")");
             Calendar londonDay = Calendar.getInstance(TimeZone.getTimeZone("Europe/London"));
             londonDay.set(2026, Calendar.MAY, 23, 12, 0, 0); londonDay.set(Calendar.MILLISECOND, 0);
-            check(PrayerCalc.toMillis(loc[5], londonDay) < PrayerCalc.toMillis(loc[4], londonDay),
-                    "BUG-B1 documents: toMillis puts wrapped Isha before Maghrib on the same day");
+            check(PrayerCalc.toMillis(loc[5], londonDay) > PrayerCalc.toMillis(loc[4], londonDay),
+                    "B1 FIXED: toMillis puts Isha after Maghrib (next day 00:03)");
         }
-        // B2: toMillis() is not monotone at the 24:00 boundary (23:59:30+ wraps to 00:00 same day).
+        // B2 FIXED (v2.7): toMillis() is monotone at the 24:00 boundary.
         {
             Calendar calB = Calendar.getInstance(TimeZone.getTimeZone("UTC"));
             calB.set(2026, 5, 15, 12, 0, 0); calB.set(Calendar.MILLISECOND, 0);
-            check(PrayerCalc.toMillis(23.999, calB) < PrayerCalc.toMillis(23.0, calB),
-                    "BUG-B2 documents: toMillis(23.999) lands before toMillis(23.0)");
+            check(PrayerCalc.toMillis(23.999, calB) > PrayerCalc.toMillis(23.0, calB),
+                    "B2 FIXED: toMillis(23.999) lands after toMillis(23.0)");
+            check(PrayerCalc.toMillis(23.999, calB) == PrayerCalc.toMillis(24.0, calB),
+                    "B2 FIXED: toMillis(23.999) is next-day 00:00");
         }
         // B3: WindMath is unbounded/NaN for NaN input (unreachable from Open-Meteo JSON,
         // which has no NaN literal — but the pure function does not defend it).
@@ -637,7 +819,7 @@ public class PropertyTests {
             PrayerCalc.NextPrayer np = PrayerCalc.next(c, farFuture);
             check(np.atMillis <= farFuture, "BUG-B5 documents: next() with now=+2d returns a past time");
         }
-        System.out.println("  (filed bugs) B1-B5 documented as assertions on current behaviour");
+        System.out.println("  (filed bugs) B1-B2 fixed (asserted), B3-B5 documented as assertions on current behaviour");
 
         System.out.println(checks + " property checks passed (" + skipped + " skipped)");
     }

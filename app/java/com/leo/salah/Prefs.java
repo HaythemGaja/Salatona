@@ -140,6 +140,16 @@ public class Prefs {
     public String scheduledDay() { return s.getString("scheduled_day", ""); }
     public void setScheduledDay(String d) { s.edit().putString("scheduled_day", d).apply(); }
 
+    // ---- athan delivery diagnostics (v2.7) ----
+    /** One-line record of the most recent athan delivery outcome. */
+    public String lastAthanCheck() { return s.getString("last_athan_check", ""); }
+    public void setLastAthanCheck(String v) { s.edit().putString("last_athan_check", v).apply(); }
+    public long lastAthanCheckMs() { return s.getLong("last_athan_check_ms", 0); }
+    public void setLastAthanCheckMs(long ms) { s.edit().putLong("last_athan_check_ms", ms).apply(); }
+    /** "<prayer> · <EEE HH:mm>" of the earliest athan alarm currently armed. */
+    public String nextAthanInfo() { return s.getString("next_athan_info", ""); }
+    public void setNextAthanInfo(String v) { s.edit().putString("next_athan_info", v).apply(); }
+
     public static final String[] VOICE_NAMES = {
             "Athan · Voice 1", "Athan · Voice 2", "Athan · Voice 3",
             "🇱🇾 Libyan · Dokali Elalam",

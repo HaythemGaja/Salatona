@@ -1,5 +1,5 @@
 #!/bin/bash
-# Build LeoSalah.apk (versionCode 34 / versionName 2.5)
+# Build LeoSalah.apk (versionCode 36 / versionName 2.7)
 set -e
 cd "$(dirname "$0")"
 JDK="${JAVA_HOME:-$PWD/../jdk}"

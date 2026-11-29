@@ -10,13 +10,16 @@ stubs = {
 public class Context {
  public static final int MODE_PRIVATE=0;
  public static final String ALARM_SERVICE="alarm";
+ public static final String NOTIFICATION_SERVICE="notification";
  public static android.app.AlarmManager testAlarmManager;
+ public static android.app.NotificationManager testNotificationManager;
  public static final java.util.List<android.content.Intent> startedServices=new java.util.ArrayList<>();
  private final java.util.Map<String,SharedPreferences> stores=new java.util.HashMap<>();
  public SharedPreferences getSharedPreferences(String n,int m){
   return stores.computeIfAbsent(n,k->new SharedPreferences());}
  public Object getSystemService(String n){
   if (ALARM_SERVICE.equals(n)) return testAlarmManager;
+  if (NOTIFICATION_SERVICE.equals(n)) return testNotificationManager;
   return null;
  }
  public void startService(android.content.Intent i){startedServices.add(i);}
@@ -25,10 +28,13 @@ public class Context {
 'android/content/Intent.java': '''package android.content;
 import java.util.*;
 public class Intent {
+ public static final int FLAG_ACTIVITY_NEW_TASK=268435456;
+ public static final int FLAG_ACTIVITY_CLEAR_TOP=67108864;
  private String action; private final Map<String,Object> extras=new HashMap<>();
  public Intent(){}
  public Intent(Context c, Class<?> cls){}
  public Intent setAction(String a){action=a; return this;}
+ public Intent setFlags(int f){return this;}
  public String getAction(){return action;}
  public Intent putExtra(String k,long v){extras.put(k,v); return this;}
  public Intent putExtra(String k,int v){extras.put(k,v); return this;}
@@ -80,6 +86,41 @@ public class PendingIntent {
   return new PendingIntent(req,i);}
  public Intent getIntent(){return intent;}
  public int getRequestCode(){return req;}
+}''',
+# Compile-only stand-ins for the receiver's fallback-notification path (v2.7);
+# the harness never executes it (the stub Context starts services fine).
+'android/app/Notification.java': '''package android.app;
+import android.content.Context;
+import android.app.PendingIntent;
+public class Notification {
+ public static class Builder {
+  public Builder(Context c){}
+  public Builder(Context c, String channel){}
+  public Builder setSmallIcon(int i){return this;}
+  public Builder setContentTitle(CharSequence t){return this;}
+  public Builder setContentText(CharSequence t){return this;}
+  public Builder setContentIntent(PendingIntent pi){return this;}
+  public Builder setAutoCancel(boolean b){return this;}
+  public Builder setFullScreenIntent(PendingIntent pi, boolean b){return this;}
+  public Notification build(){return new Notification();}
+ }
+}''',
+'android/app/NotificationChannel.java': '''package android.app;
+public class NotificationChannel {
+ public NotificationChannel(String id, CharSequence name, int importance){}
+ public void setDescription(String d){}
+}''',
+'android/app/NotificationManager.java': '''package android.app;
+public class NotificationManager {
+ public static final int IMPORTANCE_HIGH=4;
+ /** Notifications posted by notify() (test recording). */
+ public static final java.util.List<Integer> postedIds=new java.util.ArrayList<>();
+ public void createNotificationChannel(NotificationChannel ch){}
+ public void notify(int id, Notification n){postedIds.add(id);}
+}''',
+'android/R.java': '''package android;
+public final class R {
+ public static final class drawable { public static final int ic_lock_idle_alarm=0; }
 }''',
 'android/os/Build.java': '''package android.os;
 public class Build {

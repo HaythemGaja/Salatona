@@ -659,7 +659,9 @@ public class SettingsActivity extends BaseActivity {
             }
         });
         note("Alarms scheduled for " + (p.scheduledDay().isEmpty() ? "—" : p.scheduledDay())
-                + ". Salatona refreshes them in the background every day.");
+                + ". Salatona refreshes them in the background every day."
+                + "\nNext athan armed: " + (p.nextAthanInfo().isEmpty() ? "—" : p.nextAthanInfo())
+                + "\nLast athan check: " + (p.lastAthanCheck().isEmpty() ? "—" : p.lastAthanCheck()));
 
         sub("PERMISSIONS");
         permRow("Display over other apps", Settings.canDrawOverlays(this),

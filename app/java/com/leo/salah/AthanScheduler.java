@@ -31,16 +31,28 @@ public class AthanScheduler {
 
         long now = System.currentTimeMillis();
         Calendar today = Calendar.getInstance();
-        scheduleDay(ctx, am, p, today, 0, now);
+        long[] a = scheduleDay(ctx, am, p, today, 0, now);
         Calendar tomorrow = (Calendar) today.clone();
         tomorrow.add(Calendar.DATE, 1);
-        scheduleDay(ctx, am, p, tomorrow, 1, now);
+        long[] b = scheduleDay(ctx, am, p, tomorrow, 1, now);
+        long[] next = a[0] <= b[0] ? a : b;
 
         p.setScheduledDay(PrayerCalc.dayKey(today));
+        // diagnostics: earliest athan alarm actually armed (Settings shows it)
+        if (next[0] == Long.MAX_VALUE) {
+            p.setNextAthanInfo("none armed");
+        } else {
+            p.setNextAthanInfo(PrayerCalc.NAMES[(int) next[1]] + " · "
+                    + new java.text.SimpleDateFormat("EEE HH:mm", java.util.Locale.US)
+                            .format(new java.util.Date(next[0])));
+        }
     }
 
-    private static void scheduleDay(Context ctx, AlarmManager am, Prefs p,
+    /** Arms one day's alarms; returns {earliest armed athan ms, prayer idx}. */
+    private static long[] scheduleDay(Context ctx, AlarmManager am, Prefs p,
                                     Calendar day, int dayOffset, long now) {
+        long earliest = Long.MAX_VALUE;
+        int earliestIdx = -1;
         double[] t = PrayerCalc.timesFor(ctx, day.get(Calendar.YEAR),
                 day.get(Calendar.MONTH) + 1, day.get(Calendar.DAY_OF_MONTH));
         for (int i = 0; i < 5; i++) {
@@ -51,6 +63,7 @@ public class AthanScheduler {
                 // delaying the call on some nights.
                 setExact(am, at, pending(ctx, dayOffset * 20 + i * 2, i, false, at),
                         true, ctx);
+                if (at < earliest) { earliest = at; earliestIdx = i; }
             }
             int pre = p.preMin();
             if (pre > 0 && at - pre * 60_000L > now + 30_000) {
@@ -71,6 +84,7 @@ public class AthanScheduler {
                 setExact(am, at, gentlePending(ctx, 200 + dayOffset, "taraweeh", at),
                         false, ctx);
         }
+        return new long[]{earliest, earliestIdx};
     }
 
     /** True if the given calendar day falls in Ramadan (Hijri month 9). */

@@ -202,6 +202,28 @@ public class CoreRegressionTest {
                 "Athan hours late (missed while off) is skipped");
         check(!AthanTiming.shouldPlayAthan(0, t0), "Unknown schedule never plays");
         check(!AthanTiming.shouldPlayAthan(-1, t0), "Missing schedule never plays");
+        // v2.7: delivery verdicts (0=PLAY, 1=SKIP_STALE, 2=SKIP_UNKNOWN)
+        check(AthanTiming.verdict(t0, t0) == 0, "Verdict: on time plays");
+        check(AthanTiming.verdict(t0, t0 - 60_000) == 0, "Verdict: early plays");
+        check(AthanTiming.verdict(t0, t0 + AthanTiming.GRACE_MS) == 0,
+                "Verdict: exactly at grace still plays");
+        check(AthanTiming.verdict(t0, t0 + AthanTiming.GRACE_MS + 1) == 1,
+                "Verdict: past grace is stale");
+        check(AthanTiming.verdict(t0, t0 + 3 * 3_600_000L) == 1,
+                "Verdict: hours late is stale");
+        check(AthanTiming.verdict(0, t0) == 2, "Verdict: zero schedule unknown");
+        check(AthanTiming.verdict(-1, t0) == 2, "Verdict: negative schedule unknown");
+        check(AthanTiming.verdict(-999_999, t0) == 2, "Verdict: any non-positive schedule unknown");
+        // v2.7: athan delivery diagnostics default empty and persist
+        check(p.nextAthanInfo().isEmpty(), "Next athan info starts empty");
+        check(p.lastAthanCheck().isEmpty(), "Last athan check starts empty");
+        p.setNextAthanInfo("Fajr · Mon 06:12");
+        p.setLastAthanCheck("Isha · scheduled 18:43 · played · at 18:43:02");
+        p.setLastAthanCheckMs(t0);
+        check(new Prefs(c).nextAthanInfo().equals("Fajr · Mon 06:12"), "Next athan info persists");
+        check(new Prefs(c).lastAthanCheck().startsWith("Isha · scheduled 18:43 · played"),
+                "Last athan check persists");
+        check(new Prefs(c).lastAthanCheckMs() == t0, "Last athan check timestamp persists");
         // v2.4: Islamic-events line rotation (dashboard cycles coming events)
         check(IslamicEvents.rotationIndex(0, 0) == -1, "No events: no rotation slot");
         check(IslamicEvents.rotationIndex(0, -3) == -1, "Bad count: no rotation slot");

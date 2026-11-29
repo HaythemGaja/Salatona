@@ -170,43 +170,7 @@ public class Prefs {
         return opt == 0 ? -1 : (opt >= 5 ? opt : opt - 1);
     }
 
-    // ---- iqamah countdown (minutes after athan, per prayer; 0 = off) ----
-    public int iqamah(int prayerIdx) { return s.getInt("iqamah_" + prayerIdx, 15); }
-    public void setIqamah(int prayerIdx, int min) {
-        s.edit().putInt("iqamah_" + prayerIdx, Math.max(0, Math.min(60, min))).apply();
-    }
-
-    // ---- prayer streaks: "yyyy-MM-dd:prayerIdx" entries ----
-    public void markPrayed(String dayKey, int prayerIdx) {
-        java.util.Set<String> set =
-                new java.util.HashSet<>(s.getStringSet("prayed_days",
-                        java.util.Collections.<String>emptySet()));
-        // keep the store bounded: drop entries older than ~400 days
-        java.util.Iterator<String> it = set.iterator();
-        String cutoff = cutoffDay(400);
-        while (it.hasNext()) {
-            String e = it.next();
-            if (e.length() >= 10 && e.substring(0, 10).compareTo(cutoff) < 0) it.remove();
-        }
-        set.add(dayKey + ":" + prayerIdx);
-        s.edit().putStringSet("prayed_days", set).apply();
-    }
-    private static String cutoffDay(int daysBack) {
-        java.util.Calendar c = java.util.Calendar.getInstance();
-        c.add(java.util.Calendar.DATE, -daysBack);
-        return PrayerCalc.dayKey(c);
-    }
-    public boolean prayedOn(String dayKey, int prayerIdx) {
-        return s.getStringSet("prayed_days",
-                java.util.Collections.<String>emptySet()).contains(dayKey + ":" + prayerIdx);
-    }
-    public int prayedCount(String dayKey) {
-        int n = 0;
-        for (int i = 0; i < 5; i++) if (prayedOn(dayKey, i)) n++;
-        return n;
-    }
-
-    // ---- ramadan + adhkar reminders ----
+    // ---- ramadan reminders ----
     /** Extra screensaver information is opt-in; the original card stays the default. */
     public boolean expandedRamadan() { return s.getBoolean("expanded_ramadan", false); }
     public void setExpandedRamadan(boolean b) {
@@ -214,8 +178,4 @@ public class Prefs {
     }
     public boolean taraweeh() { return s.getBoolean("taraweeh", true); }
     public void setTaraweeh(boolean b) { s.edit().putBoolean("taraweeh", b).apply(); }
-    public boolean adhkarMorning() { return s.getBoolean("adhkar_morning", true); }
-    public void setAdhkarMorning(boolean b) { s.edit().putBoolean("adhkar_morning", b).apply(); }
-    public boolean adhkarEvening() { return s.getBoolean("adhkar_evening", true); }
-    public void setAdhkarEvening(boolean b) { s.edit().putBoolean("adhkar_evening", b).apply(); }
 }

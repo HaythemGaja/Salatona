@@ -18,7 +18,6 @@ public class PrayerCalc {
     /** times[] index for each prayer: fajr, dhuhr, asr, maghrib, isha */
     public static final int[] TIME_IDX = {0, 2, 3, 4, 5};
     /** display order on home screen: fajr, sunrise, dhuhr, asr, maghrib, isha */
-    public static final int[] DISPLAY_IDX = {0, 1, 2, 3, 4, 5};
     public static final String[] DISPLAY_NAMES = {"Fajr", "Sunrise", "Dhuhr", "Asr", "Maghrib", "Isha"};
     public static final String[] DISPLAY_AR = {"الفجر", "الشروق", "الظهر", "العصر", "المغرب", "العشاء"};
 
@@ -119,14 +118,6 @@ public class PrayerCalc {
         return h12 + ":" + (m < 10 ? "0" : "") + m + " " + ap;
     }
 
-    /** "02:14:33" countdown, in the UI digits. */
-    public static String formatCountdown(long ms) {
-        if (ms < 0) ms = 0;
-        long s = ms / 1000;
-        long h = s / 3600, m = (s % 3600) / 60, sec = s % 60;
-        return Lang.num((h < 10 ? "0" : "") + h + ":" + (m < 10 ? "0" : "") + m + ":"
-                + (sec < 10 ? "0" : "") + sec);
-    }
 
     /** Localised prayer name; Dhuhr becomes Jumu'ah on Friday until Maghrib. */
     public static String name(Context c, int prayerIdx) {

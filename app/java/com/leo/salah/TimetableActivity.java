@@ -1,6 +1,5 @@
 package com.leo.salah;
 
-import android.app.Activity;
 import android.graphics.Typeface;
 import android.os.Bundle;
 import android.view.Gravity;
@@ -17,7 +16,6 @@ import java.time.temporal.ChronoField;
 import java.time.temporal.ChronoUnit;
 import java.util.Calendar;
 import java.util.Date;
-import java.util.Locale;
 
 /**
  * Prayer timetable with three modes: Gregorian month, Hijri month, or

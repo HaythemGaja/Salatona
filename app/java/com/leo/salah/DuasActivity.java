@@ -1,6 +1,5 @@
 package com.leo.salah;
 
-import android.app.Activity;
 import android.os.Bundle;
 import android.view.Gravity;
 import android.widget.LinearLayout;

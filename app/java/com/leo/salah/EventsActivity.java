@@ -1,6 +1,5 @@
 package com.leo.salah;
 
-import android.app.Activity;
 import android.os.Bundle;
 import android.view.Gravity;
 import android.widget.LinearLayout;
@@ -9,7 +8,6 @@ import android.widget.TextView;
 
 import java.text.SimpleDateFormat;
 import java.util.Date;
-import java.util.Locale;
 
 /**
  * Islamic events as a compact table: event (Arabic + English), Hijri date,

@@ -179,10 +179,6 @@ public final class Lang {
         return num(f.format(d));
     }
 
-    public static String shortDate(Date d) {
-        SimpleDateFormat f = new SimpleDateFormat(ar ? "d MMM" : "MMM d", locale());
-        return num(f.format(d));
-    }
 
     /** Translate a whole string; safe to call repeatedly. */
     public static String t(String s) {
@@ -214,8 +210,6 @@ public final class Lang {
         Matcher m;
         if ((m = p("^Athan for (.+)$", s)) != null)
             return "أذان " + prayerWord(m.group(1));
-        if ((m = p("^🎙 (.+) voice$", s)) != null)
-            return "🎙 صوت " + prayerWord(m.group(1));
         if ((m = p("^(.+) voice$", s)) != null && M.containsKey(m.group(1)))
             return "صوت " + prayerWord(m.group(1));
         if ((m = p("^🕌 (.+) in (\\d{1,2}:\\d{2})$", s)) != null)
@@ -363,7 +357,6 @@ public final class Lang {
         put("REMINDERS", "التذكيرات");
         put("APPEARANCE", "المظهر");
         put("Off by default. During Ramadan, adds fasting duration, daylight fasting progress and the next Suhoor time to the existing card.", "متوقّف افتراضياً. يضيف إلى بطاقة رمضان مدة الصيام ومؤشر تقدّمه وموعد انتهاء السحور القادم.");
-        put("Suhoor ends at Fajr. The Hijri date adjustment in Prayer times also applies here.", "ينتهي وقت السحور عند الفجر. يُطبَّق هنا أيضاً تعديل التاريخ الهجري من إعدادات مواقيت الصلاة.");
         put("Language changes immediately. Your place in settings is preserved.", "تُطبَّق اللغة فوراً مع الاحتفاظ بموضعك في الإعدادات.");
         put("Fasting duration", "مدة الصيام");
         put("Fasting progress", "تقدّم الصيام");
@@ -374,13 +367,10 @@ public final class Lang {
         put("Screen saver & appearance", "شاشة التوقف والمظهر");
         put("Language & time", "اللغة والوقت");
         put("Permissions & reliability", "الأذونات والتشغيل");
-        put("↑ ↓  Browse  ·  OK  Open\nBack  Return", "↑ ↓  تنقّل  ·  موافق  فتح\nرجوع  عودة");
-        put("↑ ↓ Browse  ·  OK Change  ·  Back Return", "↑ ↓ تنقّل  ·  موافق تعديل  ·  رجوع عودة");
         put("Advanced prayer settings", "إعدادات الصلاة المتقدمة");
         put("Calculation, Asr and time adjustments", "طريقة الحساب والعصر وتعديل المواقيت");
         put("Adjust only if your local moon-sighting date differs.", "عدّل التاريخ فقط إذا اختلف عن رؤية الهلال في منطقتك.");
         put("ADVANCED", "إعدادات متقدمة");
-        put("TIME ADJUSTMENTS", "تعديل المواقيت");
         put("PRAYER ALERT", "تنبيه الصلاة");
         put("Enable athan", "تفعيل الأذان");
         put("Same as global uses the main Athan voice selection.", "اختيار «مثل الصوت العام» يستخدم صوت الأذان الرئيسي.");
@@ -408,9 +398,6 @@ public final class Lang {
         put("Screen saver and ambient clock", "شاشة التوقف وساعة الانتظار");
         put("Permissions and alarm reliability", "الأذونات وموثوقية المنبهات");
         put("Version, time zone and privacy", "الإصدار والمنطقة الزمنية والخصوصية");
-        put("↑ ↓  choose section\nOK  open  ·  Back  return", "↑ ↓  اختر قسماً\nOK  فتح  ·  رجوع  عودة");
-        put("‹ › change  ·  OK select  ·  Back to sections", "‹ › تغيير  ·  OK اختيار  ·  رجوع للأقسام");
-        put("Settings", "الإعدادات");
 
         put("City", "المدينة");
         put("Calculation method", "طريقة الحساب");
@@ -444,7 +431,6 @@ public final class Lang {
         put("Ambient display", "شاشة الانتظار");
         put("Set Salatona as screen saver", "تعيين صلاتنا شاشة توقف");
         put("Battery", "البطارية");
-        put("🔋 Battery", "🔋 البطارية");
         put("Reschedule athan alarms", "إعادة جدولة منبهات الأذان");
         put("Display over other apps", "العرض فوق التطبيقات");
         put("Exact alarms", "المنبهات الدقيقة");
@@ -494,7 +480,6 @@ public final class Lang {
         put("Auto · follow TV zone", "تلقائي · حسب منطقة التلفاز");
         put("On · +1 hour", "مفعّل · +ساعة");
         put("Off · −1 hour", "متوقّف · −ساعة");
-        put("Off", "متوقّف");
         put("5 min before", "قبل ٥ دقائق");
         put("10 min before", "قبل ١٠ دقائق");
         put("15 min before", "قبل ١٥ دقيقة");
@@ -511,22 +496,16 @@ public final class Lang {
         put("✗ Grant ›", "✗ منح ›");
         put("✓ Unrestricted", "✓ غير مقيّد");
         put("✗ Restricted ›", "✗ مقيّد ›");
-        put("✓ Unrestricted", "✓ غير مقيّد");
         put("Version", "الإصدار");
-        put("System screen saver: another app", "شاشة توقف النظام: تطبيق آخر");
-        put("System screen saver: Salatona ✓", "شاشة توقف النظام: صلاتنا ✓");
         put("Auto follows the TV's zone and changes at the official transition. On/Off shift every prayer by one hour when the TV clock and your country disagree.",
                 "تلقائي يتبع منطقة التلفاز ويتغيّر في موعد التحويل الرسمي. استخدم مفعّل/متوقّف لإزاحة كل الصلوات ساعة واحدة إذا اختلفت ساعة التلفاز عن بلدك.");
         put("Google TV hides third-party screen savers from Settings → System → Ambient mode. “Ambient display” above keeps the prayer clock on until any button is pressed. To make it automatic on idle, set it once via ADB:\nsettings put secure screensaver_components com.leo.salah/.SalahDream",
                 "يخفي Google TV شاشات التوقف التابعة لجهات أخرى من الإعدادات ← النظام ← وضع الانتظار. «شاشة الانتظار» أعلاه تُبقي ساعة الصلاة ظاهرة حتى ضغط أي زر. لجعلها تلقائية عند الخمول، عيّنها مرة واحدة عبر ADB:\nsettings put secure screensaver_components com.leo.salah/.SalahDream");
-        put("The athan overlay needs “Display over other apps”. Exact alarms and notifications keep it on time on Android 12 and newer TVs.",
-                "يحتاج الأذان إلى «العرض فوق التطبيقات». المنبهات الدقيقة والإشعارات تُبقيه في وقته على تلفازات Android 12 والأحدث.");
         put("Alarms scheduled for", "المنبهات مجدولة ليوم");
 
         put("LOCATION", "الموقع");
         put("CALCULATION", "الحساب");
         put("CALENDAR", "التقويم");
-        put("VOICE & VOLUME", "الصوت والمستوى");
         put("PRAYERS", "الصلوات");
         put("ALERTS", "التنبيهات");
         put("DIRECTION", "الاتجاه");
@@ -535,11 +514,9 @@ public final class Lang {
         put("HIJRI CALENDAR", "التقويم الهجري");
         put("LANGUAGE & NUMBERS", "اللغة والأرقام");
         put("AMBIENT", "الانتظار");
-        put("GOOGLE TV", "Google TV");
         put("RELIABILITY", "الموثوقية");
         put("PERMISSIONS", "الأذونات");
         put("SALATONA", "صلاتنا");
-        put("TIME ZONE", "المنطقة الزمنية");
         put("PRIVACY", "الخصوصية");
         put("📍 City", "📍 المدينة");
         put("📆 Monthly timetable", "📆 الجدول الشهري");
@@ -551,7 +528,6 @@ public final class Lang {
         put("🔊 Test athan", "🔊 تجربة الأذان");
         put("🌙 Taraweeh reminder (in Ramadan)", "🌙 تذكير التراويح (في رمضان)");
         put("⏰ Reschedule athan alarms", "⏰ إعادة جدولة منبهات الأذان");
-        put("Setting Salatona as screen saver", "تعيين صلاتنا شاشة توقف");
         put("± minutes per prayer", "± دقائق لكل صلاة");
         put("full month of prayer times", "الشهر كاملاً لأوقات الصلاة");
         put("bearing from your city", "الاتجاه من مدينتك");
@@ -566,18 +542,12 @@ public final class Lang {
         put("+1 day", "+يوم");
         put("+2 days", "+يومان");
         put("±0 min", "±٠ دقيقة");
-        put("Umm al-Qura calendar; move it a day when your local moon sighting differs.",
-                "تقويم أم القرى؛ حرّكه يوماً واحداً إذا اختلفت رؤية الهلال عندك.");
-        put("Used for the room-relative Qibla line: tell Salatona which way the screen faces.",
-                "يُستخدم لسطر القبلة النسبي للغرفة: أخبر صلاتنا باتجاه الشاشة.");
         put("Test · ", "تجربة · ");
         put("On-device prayer times with a full-day timeline, athan overlay, timetable, Qibla, duas and a Ramadan card.",
                 "أوقات صلاة تُحسب على الجهاز مع شريط ليوم كامل، وأذان فوق التطبيقات، وجدول، وقبلة، وأدعية، وبطاقة رمضان.");
         put("No accounts, no ads, no analytics.", "بلا حسابات أو إعلانات أو تتبّع.");
         put("Your city and settings stay on this TV. Weather is the only network request; prayer times never need the internet.",
                 "تبقى مدينتك وإعداداتك على هذا التلفاز. الطقس هو طلب الشبكة الوحيد؛ أوقات الصلاة لا تحتاج الإنترنت.");
-        put("The athan overlay needs “Display over other apps”. Exact alarms and notifications keep it on time on Android 12 and newer TVs.",
-                "يحتاج الأذان إلى «العرض فوق التطبيقات». المنبهات الدقيقة والإشعارات تُبقيه في وقته على تلفازات Android 12 والأحدث.");
         // ---------------- calculation methods ----------------
         put("Shia (Jafari)", "الشيعة (الجعفري)");
         put("Karachi", "كراتشي");
@@ -614,11 +584,6 @@ public final class Lang {
         put("Isha", "العشاء");
         put("Jumu'ah", "الجمعة");
         put("Shurûq", "الشروق");
-        put("Fajr voice", "صوت الفجر");
-        put("Dhuhr voice", "صوت الظهر");
-        put("Asr voice", "صوت العصر");
-        put("Maghrib voice", "صوت المغرب");
-        put("Isha voice", "صوت العشاء");
 
         // ---------------- dashboard / home ----------------
         put("Ramadan", "رمضان");
@@ -667,14 +632,11 @@ public final class Lang {
         put("Longitude (e.g. 13.18)", "خط الطول (مثال 13.18)");
         put("Custom location", "موقع مخصص");
         put("Save", "حفظ");
-        put("Cancel", "إلغاء");
         put("Location saved ✓", "تم حفظ الموقع ✓");
         put("Enter valid coordinates", "أدخل إحداثيات صحيحة");
         put("No file picker on this device", "لا يوجد منتقي ملفات على هذا الجهاز");
-        put("Fine-tune prayer times", "ضبط أوقات الصلاة");
         put("Shift any prayer a few minutes earlier or later to match your local mosque.",
                 "حرّك أي صلاة بضع دقائق قبل أو بعد لتطابق مسجدك المحلي.");
-        put("📆 Prayer Timetable", "📆 جدول الصلاة");
         put("Gregorian", "ميلادي");
         put("Hijri", "هجري");
         put("30 days", "٣٠ يوماً");
@@ -682,13 +644,10 @@ public final class Lang {
         put("🧭 Qibla", "🧭 القبلة");
         put("🛰 satellite view · gold arrow points to the Kaaba · map is saved for offline use",
                 "🛰 عرض بالأقمار الصناعية · السهم الذهبي يشير إلى الكعبة · تُحفظ الخريطة للاستخدام دون إنترنت");
-        put("🗓️ Islamic Events", "🗓️ المناسبات الإسلامية");
-        put("🗓 Islamic Events", "🗓 المناسبات الإسلامية");
         put("EVENT", "المناسبة");
         put("HIJRI DATE", "التاريخ الهجري");
         put("GREGORIAN", "الميلادي");
         put("COUNTDOWN", "المتبقي");
-        put("⭐ highlighted row = the next upcoming event", "⭐ الصف المميز هو المناسبة القادمة");
         put("🤲 Duas & Adhkar", "🤲 الأدعية والأذكار");
         put("🤲 After Salah", "🤲 بعد الصلاة");
         put("🌅 Morning adhkar · أذكار الصباح", "🌅 أذكار الصباح");
@@ -707,7 +666,6 @@ public final class Lang {
         // ---------------- athan overlay ----------------
         put("Dismiss", "إلغاء");
         put("Open adhkar", "فتح الأذكار");
-        put("Taraweeh prayers", "صلاة التراويح");
         put("Adhkar · open the collection", "أذكار · افتح المجموعة");
         put("🔊 Playing athan…", "🔊 الأذان يعمل…");
         put("🔔 Gentle reminder", "🔔 تذكير لطيف");
@@ -719,8 +677,6 @@ public final class Lang {
         put("Tap Dismiss on screen to stop", "اضغط إلغاء على الشاشة للإيقاف");
         put("Tap Dismiss on screen", "اضغط إلغاء على الشاشة");
         put("🌙 Quiet time", "🌙 وقت هادئ");
-        put("Athan", "الأذان");
-        put("Test athan…", "تجربة الأذان…");
         put("Athan alarms rescheduled ✓", "تمت إعادة جدولة منبهات الأذان ✓");
         put("Could not reschedule", "تعذّرت إعادة الجدولة");
         put("Notifications allowed ✓", "تم السماح بالإشعارات ✓");

@@ -9,8 +9,80 @@ stubs = {
 'android/content/Context.java': '''package android.content;
 public class Context {
  public static final int MODE_PRIVATE=0;
+ public static final String ALARM_SERVICE="alarm";
+ public static android.app.AlarmManager testAlarmManager;
+ public static final java.util.List<android.content.Intent> startedServices=new java.util.ArrayList<>();
  private final SharedPreferences store=new SharedPreferences();
  public SharedPreferences getSharedPreferences(String n,int m){return store;}
+ public Object getSystemService(String n){
+  if (ALARM_SERVICE.equals(n)) return testAlarmManager;
+  return null;
+ }
+ public void startService(android.content.Intent i){startedServices.add(i);}
+ public void startForegroundService(android.content.Intent i){startedServices.add(i);}
+}''',
+'android/content/Intent.java': '''package android.content;
+import java.util.*;
+public class Intent {
+ private String action; private final Map<String,Object> extras=new HashMap<>();
+ public Intent(){}
+ public Intent(Context c, Class<?> cls){}
+ public Intent setAction(String a){action=a; return this;}
+ public String getAction(){return action;}
+ public Intent putExtra(String k,long v){extras.put(k,v); return this;}
+ public Intent putExtra(String k,int v){extras.put(k,v); return this;}
+ public Intent putExtra(String k,boolean v){extras.put(k,v); return this;}
+ public Intent putExtra(String k,String v){extras.put(k,v); return this;}
+ public long getLongExtra(String k,long d){Object v=extras.get(k); return v instanceof Number?((Number)v).longValue():d;}
+ public int getIntExtra(String k,int d){Object v=extras.get(k); return v instanceof Number?((Number)v).intValue():d;}
+ public boolean getBooleanExtra(String k,boolean d){Object v=extras.get(k); return v instanceof Boolean?(Boolean)v:d;}
+ public String getStringExtra(String k){Object v=extras.get(k); return v instanceof String?(String)v:null;}
+}''',
+'android/content/BroadcastReceiver.java': '''package android.content;
+public abstract class BroadcastReceiver {
+ public abstract void onReceive(Context ctx, Intent in);
+}''',
+'android/app/AlarmManager.java': '''package android.app;
+import java.util.*;
+public class AlarmManager {
+ public static final int RTC_WAKEUP=0;
+ /** Trigger times armed by the set methods (test recording). */
+ public static final List<Long> armedTimes=new ArrayList<>();
+ public static final List<PendingIntent> armedIntents=new ArrayList<>();
+ public static class AlarmClockInfo {
+  private final long trigger; private final PendingIntent show;
+  public AlarmClockInfo(long t, PendingIntent s){trigger=t; show=s;}
+  public long getTriggerTime(){return trigger;}
+ }
+ public void cancel(PendingIntent pi){}
+ public boolean canScheduleExactAlarms(){return true;}
+ public void setAlarmClock(AlarmClockInfo info, PendingIntent pi){
+  armedTimes.add(info.getTriggerTime()); armedIntents.add(pi);}
+ public void setExactAndAllowWhileIdle(int type,long when,PendingIntent pi){
+  armedTimes.add(when); armedIntents.add(pi);}
+ public void setAndAllowWhileIdle(int type,long when,PendingIntent pi){
+  armedTimes.add(when); armedIntents.add(pi);}
+ public void set(int type,long when,PendingIntent pi){
+  armedTimes.add(when); armedIntents.add(pi);}
+}''',
+'android/app/PendingIntent.java': '''package android.app;
+import android.content.Context;
+import android.content.Intent;
+public class PendingIntent {
+ public static final int FLAG_UPDATE_CURRENT=1;
+ public static final int FLAG_IMMUTABLE=2;
+ private final int req; private final Intent intent;
+ private PendingIntent(int r, Intent i){req=r; intent=i;}
+ public static PendingIntent getBroadcast(Context c,int req,Intent i,int flags){
+  return new PendingIntent(req,i);}
+ public static PendingIntent getActivity(Context c,int req,Intent i,int flags){
+  return new PendingIntent(req,i);}
+ public Intent getIntent(){return intent;}
+ public int getRequestCode(){return req;}
+}''',
+'android/os/Build.java': '''package android.os;
+public class Build {
+ public static class VERSION { public static final int SDK_INT=34; }
 }''',
 'android/content/SharedPreferences.java': '''package android.content;
 import java.util.*;
@@ -48,11 +120,17 @@ with tempfile.TemporaryDirectory(prefix='salatona-tests-') as tmp:
  sources=[]
  for name,text in stubs.items():
   p=tmp/name; p.parent.mkdir(parents=True,exist_ok=True); p.write_text(text); sources.append(str(p))
- for name in ['PrayerTimes','PrayerCalc','Daylight','Prefs','Lang','Cities','RamadanWindow','WindMath','AthanTiming','IslamicEvents']:
+ for name in ['PrayerTimes','PrayerCalc','Daylight','Prefs','Lang','Cities','RamadanWindow','WindMath','AthanTiming','IslamicEvents','AthanScheduler','AthanAlarmReceiver']:
   sources.append(str(root/'app/java/com/leo/salah'/f'{name}.java'))
- sources += [str(root/'test/DstTest.java'),str(root/'test/headless/CoreRegressionTest.java')]
+ # Compile-only stand-ins for classes the scheduler/receiver reference but the
+ # harness never runs (real MainActivity/AthanOverlayService need the Android UI).
+ for name in ['MainActivity','AthanOverlayService']:
+  p=tmp/'com/leo/salah'/f'{name}.java'; p.parent.mkdir(parents=True,exist_ok=True)
+  p.write_text(f'package com.leo.salah;\npublic class {name} {{}}\n'); sources.append(str(p))
+ sources += [str(root/'test/DstTest.java'),str(root/'test/headless/CoreRegressionTest.java'),
+             str(root/'test/headless/PropertyTests.java')]
  subprocess.run(['java','-m','jdk.compiler/com.sun.tools.javac.Main','-encoding','UTF-8','-d',str(tmp),*sources],check=True)
- for test in ['DstTest','CoreRegressionTest']:
-  subprocess.run(['java','-cp',str(tmp),test],check=True)
+ for test in ['DstTest','CoreRegressionTest','PropertyTests']:
+  subprocess.run(['java','-Dsalatona.root='+str(root),'-cp',str(tmp),test],check=True)
  # Parse every production Java file with the JDK compiler, without Android type resolution.
  subprocess.run(['java',str(root/'test/headless/ParseSources.java'),str(root/'app/java')],check=True)

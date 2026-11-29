@@ -67,10 +67,49 @@ public class Weather {
         SharedPreferences s = sp(ctx);
         Info cached = readCache(s);
         long ts = s.getLong("ts", 0);
-        if (cached != null && System.currentTimeMillis() - ts < MAX_AGE) return cached;
+        Prefs p = new Prefs(ctx);
+        double[] cc = cachedCoords(s);
+        // A cached reading is only usable when it is fresh AND for the
+        // current city: without the coords check, changing city served the
+        // old city's weather for up to 30 minutes (3 h for hourly).
+        if (cached != null && cc != null
+                && cacheValid(ts, System.currentTimeMillis(), MAX_AGE, cc[0], cc[1], p.lat(), p.lng()))
+            return cached;
         Info fresh = fetch(ctx);
         if (fresh != null) return fresh;
         return cached != null ? cached : new Info("", CLEAR, 0, -1);
+    }
+
+    /** Coordinates a cached reading was fetched for, or null (pre-fix cache). */
+    private static double[] cachedCoords(SharedPreferences s) {
+        if (!s.contains("lat")) return null;
+        return new double[]{Double.longBitsToDouble(s.getLong("lat", 0)),
+                Double.longBitsToDouble(s.getLong("lng", 0))};
+    }
+
+    /**
+     * Pure cache decision, for the headless tests: fresh enough AND fetched
+     * for these coordinates (within ~10 m, the precision of the request).
+     * A null-coords cache never validates — callers treat it as a miss and
+     * refetch, so caches written before coords were stored heal on first use.
+     */
+    public static boolean cacheValid(long cachedTs, long now, long maxAgeMs,
+                                     double cachedLat, double cachedLng,
+                                     double lat, double lng) {
+        return now - cachedTs < maxAgeMs
+                && Math.abs(cachedLat - lat) < 1e-4
+                && Math.abs(cachedLng - lng) < 1e-4;
+    }
+
+    /** Open-Meteo request URL for these coordinates (pure, for tests). */
+    public static String requestUrl(double lat, double lng) {
+        return String.format(Locale.US,
+                "https://api.open-meteo.com/v1/forecast?latitude=%.4f&longitude=%.4f"
+                        + "&current=temperature_2m,weather_code,wind_speed_10m,wind_direction_10m,is_day"
+                        + "&hourly=temperature_2m,weather_code,apparent_temperature,precipitation,"
+                        + "wind_speed_10m,wind_direction_10m,relative_humidity_2m"
+                        + "&timezone=auto&forecast_days=3",
+                lat, lng);
     }
 
     private static Info readCache(SharedPreferences s) {
@@ -84,13 +123,7 @@ public class Weather {
         HttpURLConnection c = null;
         try {
             Prefs p = new Prefs(ctx);
-            String url = String.format(Locale.US,
-                    "https://api.open-meteo.com/v1/forecast?latitude=%.4f&longitude=%.4f"
-                            + "&current=temperature_2m,weather_code,wind_speed_10m,wind_direction_10m,is_day"
-                            + "&hourly=temperature_2m,weather_code,apparent_temperature,precipitation,"
-                            + "wind_speed_10m,wind_direction_10m,relative_humidity_2m"
-                            + "&timezone=auto&forecast_days=3",
-                    p.lat(), p.lng());
+            String url = requestUrl(p.lat(), p.lng());
             c = (HttpURLConnection) new URL(url).openConnection();
             c.setConnectTimeout(10000);
             c.setReadTimeout(10000);
@@ -109,6 +142,8 @@ public class Weather {
                     .putFloat("temp", temp).putInt("code", code)
                     .putFloat("wind", wind).putFloat("winddir", windDir)
                     .putBoolean("day", day)
+                    .putLong("lat", Double.doubleToLongBits(p.lat()))
+                    .putLong("lng", Double.doubleToLongBits(p.lng()))
                     .putLong("ts", System.currentTimeMillis());
             // cache the hourly arrays for per-prayer forecasts
             if (root.has("hourly")) {
@@ -132,7 +167,13 @@ public class Weather {
         try {
             SharedPreferences s = sp(ctx);
             String js = s.getString("hourly", null);
-            if (js == null || System.currentTimeMillis() - s.getLong("hts", 0) > HOURLY_MAX_AGE)
+            double[] cc = cachedCoords(s);
+            Prefs p = new Prefs(ctx);
+            // Wrong-city hourly data is worse than none: the timeline would
+            // show another city's forecast under this city's prayers.
+            if (js == null || cc == null
+                    || !cacheValid(s.getLong("hts", 0), System.currentTimeMillis(),
+                            HOURLY_MAX_AGE, cc[0], cc[1], p.lat(), p.lng()))
                 return null;
             JSONObject h = new JSONObject(js);
             org.json.JSONArray times = h.getJSONArray("time");

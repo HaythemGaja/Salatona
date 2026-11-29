@@ -12,8 +12,9 @@ public class Context {
  public static final String ALARM_SERVICE="alarm";
  public static android.app.AlarmManager testAlarmManager;
  public static final java.util.List<android.content.Intent> startedServices=new java.util.ArrayList<>();
- private final SharedPreferences store=new SharedPreferences();
- public SharedPreferences getSharedPreferences(String n,int m){return store;}
+ private final java.util.Map<String,SharedPreferences> stores=new java.util.HashMap<>();
+ public SharedPreferences getSharedPreferences(String n,int m){
+  return stores.computeIfAbsent(n,k->new SharedPreferences());}
  public Object getSystemService(String n){
   if (ALARM_SERVICE.equals(n)) return testAlarmManager;
   return null;
@@ -108,6 +109,30 @@ public class DateFormat {public static boolean is24HourFormat(android.content.Co
 'android/view/View.java':'package android.view; public class View {}',
 'android/view/ViewGroup.java':'''package android.view; public class ViewGroup extends View {
 public int getChildCount(){return 0;} public View getChildAt(int i){return null;}}''',
+# Minimal org.json stand-ins: only enough to COMPILE Weather.java. The JSON
+# parsing paths are never executed headlessly (no network); any call throws.
+'org/json/JSONObject.java':'''package org.json;
+public class JSONObject {
+ public JSONObject(){}
+ public JSONObject(String s){throw new UnsupportedOperationException("no JSON headlessly");}
+ public JSONObject getJSONObject(String k){throw new UnsupportedOperationException("no JSON headlessly");}
+ public double getDouble(String k){throw new UnsupportedOperationException("no JSON headlessly");}
+ public int getInt(String k){throw new UnsupportedOperationException("no JSON headlessly");}
+ public double optDouble(String k,double d){return d;}
+ public int optInt(String k,int d){return d;}
+ public boolean has(String k){return false;}
+ public String getString(String k){throw new UnsupportedOperationException("no JSON headlessly");}
+ public JSONArray optJSONArray(String k){return null;}
+ public JSONArray getJSONArray(String k){throw new UnsupportedOperationException("no JSON headlessly");}
+}''',
+'org/json/JSONArray.java':'''package org.json;
+public class JSONArray {
+ public int length(){return 0;}
+ public String getString(int i){throw new UnsupportedOperationException("no JSON headlessly");}
+ public double getDouble(int i){throw new UnsupportedOperationException("no JSON headlessly");}
+ public int getInt(int i){throw new UnsupportedOperationException("no JSON headlessly");}
+ public double optDouble(int i,double d){return d;}
+}''',
 'android/widget/TextView.java':'''package android.widget; public class TextView extends android.view.View {
 private CharSequence text=""; public CharSequence getText(){return text;}
 public void setText(CharSequence s){text=s;} public void setTextLocale(java.util.Locale l){}
@@ -120,7 +145,7 @@ with tempfile.TemporaryDirectory(prefix='salatona-tests-') as tmp:
  sources=[]
  for name,text in stubs.items():
   p=tmp/name; p.parent.mkdir(parents=True,exist_ok=True); p.write_text(text); sources.append(str(p))
- for name in ['PrayerTimes','PrayerCalc','Daylight','Prefs','Lang','Cities','RamadanWindow','WindMath','AthanTiming','IslamicEvents','AthanScheduler','AthanAlarmReceiver']:
+ for name in ['PrayerTimes','PrayerCalc','Daylight','Prefs','Lang','Cities','RamadanWindow','WindMath','AthanTiming','IslamicEvents','AthanScheduler','AthanAlarmReceiver','Weather']:
   sources.append(str(root/'app/java/com/leo/salah'/f'{name}.java'))
  # Compile-only stand-ins for classes the scheduler/receiver reference but the
  # harness never runs (real MainActivity/AthanOverlayService need the Android UI).

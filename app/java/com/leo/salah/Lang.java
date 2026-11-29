@@ -180,11 +180,33 @@ public final class Lang {
     }
 
 
+    /** Memo of t() results for the current (ar, eastern) state. The dashboard
+     * re-translates the same strings every second (countdown, event line,
+     * weather, moon); a hit avoids re-running ~35 regexes. t() is a pure
+     * function of (s, ar, eastern) — ar/eastern are only written by init()
+     * and flipDisplay() — so a state change invalidates the whole memo.
+     * Bounded: the countdown string changes every minute, so the memo would
+     * otherwise grow without bound on a TV that runs for days. */
+    private static final int MEMO_MAX = 256;
+    private static final java.util.Map<String, String> TMEMO =
+            new java.util.concurrent.ConcurrentHashMap<>();
+    private static boolean memoAr;
+    private static boolean memoEastern;
+
     /** Translate a whole string; safe to call repeatedly. */
     public static String t(String s) {
         if (!ar || s == null || s.isEmpty()) return num(s);
-        String out = translate(s);
-        return num(out);
+        if (memoAr != ar || memoEastern != eastern) {
+            TMEMO.clear();
+            memoAr = ar;
+            memoEastern = eastern;
+        }
+        String hit = TMEMO.get(s);
+        if (hit != null) return hit;
+        String out = num(translate(s));
+        if (TMEMO.size() >= MEMO_MAX) TMEMO.clear();
+        TMEMO.put(s, out);
+        return out;
     }
 
     private static String translate(String s) {
@@ -282,8 +304,16 @@ public final class Lang {
         return s;
     }
 
+    /** Compiled patterns, cached: compiling ~35 regexes on every t() call
+     * cost ~13 us per call; matching against the cached set is ~10x cheaper.
+     * Patterns are constants and Pattern is thread-safe. */
+    private static final java.util.Map<String, java.util.regex.Pattern> PCACHE =
+            new java.util.concurrent.ConcurrentHashMap<>();
+
     private static Matcher p(String regex, String s) {
-        Matcher m = Pattern.compile(regex).matcher(s);
+        java.util.regex.Pattern pat = PCACHE.computeIfAbsent(regex,
+                java.util.regex.Pattern::compile);
+        Matcher m = pat.matcher(s);
         return m.matches() ? m : null;
     }
 

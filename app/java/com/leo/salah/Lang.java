@@ -190,8 +190,8 @@ public final class Lang {
     private static final int MEMO_MAX = 256;
     private static final java.util.Map<String, String> TMEMO =
             new java.util.concurrent.ConcurrentHashMap<>();
-    private static boolean memoAr;
-    private static boolean memoEastern;
+    private static volatile boolean memoAr;
+    private static volatile boolean memoEastern;
 
     /** Translate a whole string; safe to call repeatedly. */
     public static String t(String s) {

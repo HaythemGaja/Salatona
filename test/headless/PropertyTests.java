@@ -32,10 +32,10 @@ import java.util.*;
  *   MainActivity/AthanOverlayService classes used only at compile time.
  * - Prayer-time ordering now holds globally (v2.7 fixed B1/B2): the
  *   (j2) section sweeps a lat/lon grid, full-year London/Reykjavik/Oslo/
- *   Tromso and the poles, and pins Tripoli (+ 5 in-domain cities)
- *   byte-identical to the v2.6 baseline by SHA-256. B1/B2 are asserted as
- *   FIXED at the bottom of this file; B3-B5 remain filed bugs (assertions
- *   on current behaviour).
+ *   Tromso and the poles, and pins Tripoli (+ 6 in-domain cities,
+ *   incl. Bloomington, the user's city) byte-identical to the v2.6
+ *   baseline by SHA-256. B1/B2 are asserted as FIXED at the bottom of
+ *   this file; B3-B6 remain filed bugs (assertions on current behaviour).
  */
 public class PropertyTests {
     private static int checks;
@@ -530,20 +530,25 @@ public class PropertyTests {
                 }
             }
         }
-        // Tripoli (+ 5 other in-domain cities) byte-identical to the v2.6 baseline:
-        // regenerate the canonical full-year x 14-method dump and compare SHA-256.
+        // Tripoli (+ 6 other in-domain cities, incl. Bloomington) byte-identical
+        // to the v2.6 baseline: regenerate the canonical full-year x 14-method
+        // dump and compare SHA-256. NOTE (review N4): Sydney's hash is a
+        // no-change pin, not a correctness pin — it bakes in the B6 DST bug, so
+        // if B6 is ever fixed only Sydney's hash changes.
         {
-            String[] names = {"Tripoli", "NewYork", "Mecca", "Jakarta", "Sydney", "CapeTown"};
+            String[] names = {"Tripoli", "NewYork", "Mecca", "Jakarta", "Sydney", "CapeTown", "Bloomington"};
             double[][] lls = {{32.9003, 13.1858}, {40.7128, -74.0060}, {21.4225, 39.8262},
-                    {-6.2088, 106.8456}, {-33.8688, 151.2093}, {-33.9249, 18.4241}};
+                    {-6.2088, 106.8456}, {-33.8688, 151.2093}, {-33.9249, 18.4241},
+                    {39.1653, -86.5264}};
             String[] zones = {"Africa/Tripoli", "America/New_York", "Asia/Riyadh", "Asia/Jakarta",
-                    "Australia/Sydney", "Africa/Johannesburg"};
+                    "Australia/Sydney", "Africa/Johannesburg", "America/Indiana/Indianapolis"};
             String[] hashes = {"5637d8e44bce29d784f437f5fb7d8db7ff69d2de123b3136f8d2c5b0cd5859d1",
                     "9a0b53b7361ffa506949478e26a7c52015e550463d02518b8910eb06643ddee2",
                     "b38244c90c2c3369eb13aa86f6c8bffa85e7ec98aa099f6df2e0ca732c1184ee",
                     "5f018197ec656c0fe72f1d7c798117edf52cd127b939c088f7b33afbf799df46",
                     "fbe282a8eb963e1c54661de1cfde317811b25b4ab51ace1c3198c7f314c00dd4",
-                    "cc8ad881dec393053c986886632ba0956ca0d4eff44bd37afae0825e6217c765"};
+                    "cc8ad881dec393053c986886632ba0956ca0d4eff44bd37afae0825e6217c765",
+                    "84e5229c7d13b79b60bd22beac3918910a83c3a6476214e1797c7a1e4a5dcf54"};
             MessageDigest md = MessageDigest.getInstance("SHA-256");
             for (int ci = 0; ci < names.length; ci++) {
                 StringBuilder sb = new StringBuilder();
@@ -565,7 +570,7 @@ public class PropertyTests {
                         "(j2) " + names[ci] + " times byte-identical to v2.6 baseline");
             }
         }
-        System.out.println("  (j2) global ordering: London/Reykjavik/Oslo/Tromso full-year x 14 methods + grid + poles + 6-city baseline hashes");
+        System.out.println("  (j2) global ordering: London/Reykjavik/Oslo/Tromso full-year x 14 methods + grid + poles + 7-city baseline hashes");
 
         // ================= (k) Hijri offset + Ramadan window =================
         for (int trial = 0; trial < 500; trial++) {
@@ -782,7 +787,7 @@ public class PropertyTests {
         // ================= FILED BUGS (current behaviour, asserted to document it) ============
         // B1/B2 were fixed in v2.7: their assertions below now assert the FIXED
         // behaviour (inverted on fix, per the note that used to be here).
-        // B3-B5 are still filed bugs. See test/headless/INVARIANTS.md.
+        // B3-B6 are still filed bugs. See test/headless/INVARIANTS.md.
         // B1 FIXED (v2.7): Isha no longer wraps past midnight — it lands at
         // 24.057 (00:03 the next day) and toMillis carries it there, so
         // next() and the scheduler see it. The full sweeps are in (j2).
@@ -819,7 +824,23 @@ public class PropertyTests {
             PrayerCalc.NextPrayer np = PrayerCalc.next(c, farFuture);
             check(np.atMillis <= farFuture, "BUG-B5 documents: next() with now=+2d returns a past time");
         }
-        System.out.println("  (filed bugs) B1-B2 fixed (asserted), B3-B5 documented as assertions on current behaviour");
+        // B6 (filed, real — v2.7 review): toLocal applies a DST transition a
+        // day early for far-east longitudes (offset evaluated ~24 h after the
+        // true instant). Auckland Fajr jumps ~+58 min on Sep 26, a day before
+        // DST starts Sep 27 (Sydney jumps Oct 3; New York is correct).
+        // Pre-existing, unchanged by v2.7; does not affect Tripoli/Bloomington.
+        // Fix: anchor the offset evaluation at the true instant.
+        {
+            int[] tune6 = new int[7];
+            double[] utcA = PrayerTimes.getTimes(2026, 9, 25, -36.8485, 174.7633, 0, PrayerTimes.MWL, 0, tune6);
+            double[] utcB = PrayerTimes.getTimes(2026, 9, 26, -36.8485, 174.7633, 0, PrayerTimes.MWL, 0, tune6);
+            double[] locA = PrayerCalc.toLocal(utcA, 2026, 9, 25, Daylight.AUTO, ZoneId.of("Pacific/Auckland"));
+            double[] locB = PrayerCalc.toLocal(utcB, 2026, 9, 26, Daylight.AUTO, ZoneId.of("Pacific/Auckland"));
+            double jumpMin = (locB[0] - locA[0]) * 60;
+            check(jumpMin > 50 && jumpMin < 65,
+                    "BUG-B6 documents: Auckland Fajr jumps ~+58 min on Sep 26, a day before DST starts Sep 27 (got " + jumpMin + " min)");
+        }
+        System.out.println("  (filed bugs) B1-B2 fixed (asserted), B3-B6 documented as assertions on current behaviour");
 
         System.out.println(checks + " property checks passed (" + skipped + " skipped)");
     }

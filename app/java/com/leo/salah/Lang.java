@@ -387,10 +387,10 @@ public final class Lang {
         put("REMINDERS", "التذكيرات");
         put("APPEARANCE", "المظهر");
         put("Off by default. During Ramadan, adds fasting duration, daylight fasting progress and the next Suhoor time to the existing card.", "متوقّف افتراضياً. يضيف إلى بطاقة رمضان مدة الصيام ومؤشر تقدّمه وموعد انتهاء السحور القادم.");
-        put("Language changes immediately. Your place in settings is preserved.", "تُطبَّق اللغة فوراً مع الاحتفاظ بموضعك في الإعدادات.");
         put("Fasting duration", "مدة الصيام");
         put("Fasting progress", "تقدّم الصيام");
         put("Next Suhoor ends", "ينتهي السحور القادم");
+        put("Suhoor ends at Fajr. The Hijri date adjustment in Prayer times also applies here.", "ينتهي السحور عند الفجر. تعديل التاريخ الهجري في «أوقات الصلاة» ينطبق هنا أيضًا.");
         put("in", "بعد");
         put("Cancel", "إلغاء");
         put("Athan & alerts", "الأذان والتنبيهات");
@@ -403,7 +403,7 @@ public final class Lang {
         put("ADVANCED", "إعدادات متقدمة");
         put("PRAYER ALERT", "تنبيه الصلاة");
         put("Enable athan", "تفعيل الأذان");
-        put("Same as global uses the main Athan voice selection.", "اختيار «مثل الصوت العام» يستخدم صوت الأذان الرئيسي.");
+        put("Same as global uses the main Athan voice selection and the global reminder.", "«نفس الإعداد العام» يستخدم صوت الأذان الرئيسي والتذكير العام.");
         put("Back to Athan & alerts", "العودة إلى الأذان والتنبيهات");
         put("INDIVIDUAL PRAYERS", "إعدادات كل صلاة");
         put("About prayer calculations", "حول حساب مواقيت الصلاة");
@@ -456,6 +456,7 @@ public final class Lang {
         put("Notification access needed", "يلزم إذن الوصول إلى الإشعارات");
         put("Taraweeh reminder (in Ramadan)", "تذكير التراويح (في رمضان)");
         put("Qibla compass", "بوصلة القبلة");
+        put("Used for the room-relative Qibla line: tell Salatona which way the screen faces.", "يُستخدم لخط القبلة النسبي للغرفة: أخبر صلاتنا باتجاه الشاشة.");
         put("Duas", "الأدعية");
         put("Islamic events", "المناسبات الإسلامية");
         put("Ambient display", "شاشة الانتظار");
@@ -473,8 +474,8 @@ public final class Lang {
         put("15 sec", "١٥ ثانية");
         put("30 sec", "٣٠ ثانية");
         put("1 min", "دقيقة واحدة");
-        put("Main screen and screen saver switch between Arabic and English.",
-                "تتبدّل الشاشة الرئيسية وشاشة التوقف بين العربية والإنجليزية.");
+        put("Language is the starting language. When Alternate languages is on, the main screen and screen saver switch between Arabic and English every few seconds, starting from the Language above — and Numbers set to Follow the language on screen switch too. Turn it Off to stay in one language.",
+                "اللغة هي لغة البداية. عند تفعيل تبديل اللغات، تتبدّل الشاشة الرئيسية وشاشة التوقف بين العربية والإنجليزية كل بضع ثوانٍ، بدءًا من اللغة المحددة أعلاه — والأرقام المضبوطة على «حسب اللغة على الشاشة» تتبدّل معها أيضًا. أوقفها للبقاء على لغة واحدة.");
         put("Numbers", "الأرقام");
         put("Clock format", "صيغة الساعة");
         put("Night colours", "ألوان ليلية");
@@ -707,7 +708,7 @@ public final class Lang {
         put("🌙 Evening adhkar", "🌙 أذكار المساء");
         put("Reminder", "تذكير");
         put("Prayer begins shortly", "تبدأ الصلاة بعد قليل");
-        put("Tap Dismiss on screen to stop", "اضغط إلغاء على الشاشة للإيقاف");
+        put("Tap Stop athan to stop", "اضغط «إيقاف الأذان» للإيقاف");
         put("Tap Dismiss on screen", "اضغط إلغاء على الشاشة");
         put("🌙 Quiet time", "🌙 وقت هادئ");
         put("Athan alarms rescheduled ✓", "تمت إعادة جدولة منبهات الأذان ✓");

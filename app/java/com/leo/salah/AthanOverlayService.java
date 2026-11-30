@@ -159,7 +159,7 @@ public class AthanOverlayService extends Service {
                 + (pre ? Lang.t(name + " soon") : Lang.t(name + " Athan"));
         athanNotifTitle = title;
         startForeground(NOTIF_ID, buildNotif(title,
-                Lang.t(pre ? "Prayer begins shortly" : "Tap Dismiss on screen to stop")));
+                Lang.t(pre ? "Prayer begins shortly" : "Tap Stop athan to stop")));
 
         if (Settings.canDrawOverlays(this)) {
             showOverlay(name);
@@ -812,6 +812,9 @@ public class AthanOverlayService extends Service {
     @Override
     public void onDestroy() {
         teardownPlayback();
+        // the service is gone: a later receiver refresh must not rebuild
+        // a stale foreground-kind notification
+        foregroundNotif = false;
         try {
             if (wakeLock != null && wakeLock.isHeld()) wakeLock.release();
         } catch (Exception ignored) {}

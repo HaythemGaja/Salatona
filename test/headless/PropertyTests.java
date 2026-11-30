@@ -13,7 +13,7 @@ import java.time.temporal.ChronoUnit;
 import java.util.*;
 
 /**
- * Property tests for Salatona — one per bug ever fixed (sections a–m),
+ * Property tests for Salatona — one per bug ever fixed (sections a–q),
  * plus the batch-2 Lang.t memo, plus the task-4 invariants that are
  * headless-testable. Randomised inputs; each property states its domain.
  *
@@ -826,6 +826,8 @@ public class PropertyTests {
         check(Lang.t("Stop athan").equals("إيقاف الأذان"), "(m) 'Stop athan' translates to Arabic");
         check(Lang.t("No media to pause — stop it in the player app").equals("لا توجد وسائط لإيقافها — أوقفها من تطبيق المشغّل"),
                 "(m) 'No media to pause' toast translates to Arabic");
+        check(Lang.t("Tap Stop athan to stop").equals("اضغط «إيقاف الأذان» للإيقاف"),
+                "(m) foreground notification text points at the Stop action, in Arabic");
         p.setLanguage(0); Lang.init(c);
         // (m3) source assertions: the service builds the foreground
         // notification ongoing with an explicit "Stop athan" action, and the
@@ -843,6 +845,13 @@ public class PropertyTests {
                 "(m) finishAll decides the kept notification through AthanNotifPolicy");
         check(overlaySrc.contains("Lang.t(\"No media to pause — stop it in the player app\")"),
                 "(m) overlay button says so when nothing is pausable");
+        check(overlaySrc.contains("Lang.t(pre ? \"Prayer begins shortly\" : \"Tap Stop athan to stop\")"),
+                "(m) foreground notification text points at the Stop action, not the removed Dismiss");
+        check(!overlaySrc.contains("Tap Dismiss on screen to stop"),
+                "(m) old 'Tap Dismiss on screen to stop' text is gone");
+        int fgResets = 0, fIdx = 0;
+        while ((fIdx = overlaySrc.indexOf("foregroundNotif = false;", fIdx)) >= 0) { fgResets++; fIdx++; }
+        check(fgResets == 2, "(m) foregroundNotif reset in both finishAll and onDestroy, found " + fgResets);
         String receiverSrc = readSource("app/java/com/leo/salah/AthanNotifReceiver.java");
         check(receiverSrc.contains("AthanOverlayService.hasAutoPaused()"),
                 "(m) receiver toast is suppressed when the athan already auto-paused media");
@@ -937,6 +946,10 @@ public class PropertyTests {
             check(Lang.t("Alternate languages").equals("تبديل اللغات"), "(o) 'Alternate languages' translates to Arabic");
             check(Lang.t("Follow the language on screen").equals("حسب اللغة على الشاشة"), "(o) 'Follow the language on screen' translates to Arabic");
             check(Lang.t("Follow TV clock").equals("حسب ساعة التلفاز"), "(o) 'Follow TV clock' translates to Arabic");
+            check(Lang.t("Same as global uses the main Athan voice selection and the global reminder.").equals("«نفس الإعداد العام» يستخدم صوت الأذان الرئيسي والتذكير العام."),
+                    "(o) per-prayer 'Same as global' note translates to Arabic");
+            check(Lang.t("Language is the starting language. When Alternate languages is on, the main screen and screen saver switch between Arabic and English every few seconds, starting from the Language above — and Numbers set to Follow the language on screen switch too. Turn it Off to stay in one language.").startsWith("اللغة هي لغة البداية"),
+                    "(o) language interaction note translates to Arabic");
             p.setLanguage(0); Lang.init(c);
         }
         check(settingsSrc.contains("choiceRow(\"Alternate languages\""),
@@ -951,6 +964,31 @@ public class PropertyTests {
                 "(o) the note explains that alternation starts from the Language choice");
         check(readSource("app/java/com/leo/salah/Lang.java").contains("put(\"Alternate languages\""),
                 "(o) dictionary has the new 'Alternate languages' entry");
+        // review catch: every single-literal note() in Settings must have a
+        // dictionary entry, or it renders in English in Arabic mode. The
+        // two v2.8 notes were missing; two pre-existing ones were too.
+        {
+            String langDictSrc = readSource("app/java/com/leo/salah/Lang.java");
+            int noteCount = 0, nPos = 0;
+            while ((nPos = settingsSrc.indexOf("note(\"", nPos)) >= 0) {
+                int s = nPos + 6, e = s;
+                StringBuilder lit = new StringBuilder();
+                while (e < settingsSrc.length()) {
+                    char ch = settingsSrc.charAt(e);
+                    if (ch == '\\' && e + 1 < settingsSrc.length()) { lit.append(ch); lit.append(settingsSrc.charAt(e + 1)); e += 2; continue; }
+                    if (ch == '"') break;
+                    lit.append(ch); e++;
+                }
+                if (e < settingsSrc.length() && settingsSrc.charAt(e) == '"'
+                        && e + 1 < settingsSrc.length() && settingsSrc.charAt(e + 1) == ')') {
+                    noteCount++;
+                    check(langDictSrc.contains("put(\"" + lit.toString() + "\","),
+                            "(o) note has a dictionary entry: " + lit.toString().substring(0, Math.min(40, lit.length())));
+                }
+                nPos = e + 1;
+            }
+            check(noteCount == 9, "(o) single-literal note() calls counted: " + noteCount);
+        }
         System.out.println("  (o) language section: renamed labels translate + old labels gone + interaction note");
 
         // ================= (p) v2.8: Settings stays LTR in Arabic =================
@@ -975,6 +1013,18 @@ public class PropertyTests {
                 "(p) dashboard still flips with the language (Settings-only scope)");
         check(readSource("app/java/com/leo/salah/DashboardView.java").contains("Lang.rtl()"),
                 "(p) DashboardView still flips with the language (Settings-only scope)");
+        // review catch: BaseActivity.onResume posts applyDirection, which
+        // would set the decor back to RTL in Arabic — onResume must
+        // re-assert LTR in a post queued after it.
+        {
+            int resumeAt = settingsSrc.indexOf("protected void onResume()");
+            int pauseAt = settingsSrc.indexOf("protected void onPause()", resumeAt);
+            String resumeBody = settingsSrc.substring(resumeAt, pauseAt);
+            check(resumeBody.contains("setLayoutDirection(View.LAYOUT_DIRECTION_LTR)"),
+                    "(p) onResume re-asserts LTR after BaseActivity's applyDirection post");
+            check(resumeBody.contains(".post(() ->"),
+                    "(p) the onResume re-assert is posted, so it runs after BaseActivity's");
+        }
         System.out.println("  (p) Settings LTR: forced in onCreate + keys/chevrons/dialogs unconditional, dashboard untouched");
 
         // ================= (q) v2.8: dashboard background steps every 2 hours =================

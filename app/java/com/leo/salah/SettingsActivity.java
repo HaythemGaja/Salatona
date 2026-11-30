@@ -127,6 +127,12 @@ public class SettingsActivity extends BaseActivity {
         rebuildContent();
         paintNavs();
         restoreFocus();
+        // BaseActivity.onResume posts applyDirection, which would set the
+        // decor back to RTL in Arabic; this post queues after it and
+        // re-asserts the Settings LTR forcing. (The content root keeps
+        // its own explicit LTR from onCreate.)
+        getWindow().getDecorView().post(() ->
+                getWindow().getDecorView().setLayoutDirection(View.LAYOUT_DIRECTION_LTR));
     }
 
     @Override

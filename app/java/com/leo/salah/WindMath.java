@@ -71,6 +71,30 @@ public final class WindMath {
         return 0.5f * cloudDriftPxPerFrame(speedKmh);
     }
 
+    /**
+     * Advance a fog band's wrapped crawl offset by one animation frame
+     * (see SkyView.drawFog). The offset is ACCUMULATED, not recomputed
+     * as frame*drift (review N1): when the wind changes, the band moves
+     * by one frame's new drift instead of teleporting by up to 0.2*width
+     * in a single frame. The wrap period is the band spacing, 0.2*width.
+     *
+     * N2: the period is floored at 1 px, so a zero-width view can never
+     * produce NaN from a modulo by zero. A non-finite drift (B3,
+     * unreachable from Open-Meteo JSON) leaves the offset untouched
+     * instead of poisoning it, and a non-finite offset resets to 0 —
+     * the result is always finite and in [0, period).
+     */
+    public static float advanceFogOffset(float offset, float driftPxPerFrame,
+                                         float widthPx) {
+        float period = Math.max(1f, widthPx * 0.2f);
+        if (!Float.isFinite(offset)) offset = 0f;
+        float next = Float.isFinite(driftPxPerFrame)
+                ? offset + driftPxPerFrame : offset;
+        next %= period;
+        if (next < 0f) next += period;
+        return next;
+    }
+
     /** Lean strength 0..1: 0 at calm, 0.06 at 6 km/h, 0.4 at 40 km/h, full at 100 km/h. */
     public static float leanAmount(float speedKmh) {
         return windFactor(speedKmh);

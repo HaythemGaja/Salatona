@@ -379,6 +379,55 @@ public class PropertyTests {
         check(WindMath.swaySpeed(100) == 0.27f, "(f) 100 km/h sway is the ~3.3 s storm");
         check(WindMath.cloudDriftPxPerFrame(200) == 2.5f, "(f) 200 km/h drift still caps at 2.5");
         check(WindMath.windFactor(-5f) == 0f, "(f) negative speed clamps to 0");
+        // fog offset (review N1/N2): accumulated, not frame*drift — a wind
+        // change moves the band by one frame's new drift, never a teleport;
+        // the step is NaN-safe at zero width.
+        for (int i = 0; i < 1000; i++) {
+            float width = 100f + RND.nextFloat() * 3820f; // 100..3920 px
+            float period = Math.max(1f, width * 0.2f);
+            float d1 = WindMath.fogDriftPxPerFrame(RND.nextFloat() * 100f);
+            float d2 = WindMath.fogDriftPxPerFrame(RND.nextFloat() * 100f);
+            float off = RND.nextFloat() * period;
+            for (int f = 0; f < 200; f++) off = WindMath.advanceFogOffset(off, d1, width);
+            float before = off;
+            off = WindMath.advanceFogOffset(off, d2, width);
+            // the step across the wind change is exactly one frame of the
+            // NEW drift (mod the wrap) — the old frame*drift formula would
+            // have jumped by ~frame*(d2-d1) instead.
+            float step = off - before;
+            if (step < 0f) step += period;
+            check(Math.abs(step - d2) < 1e-3,
+                    "(f) fog step across wind change is one frame of new drift: " + before + " -> " + off + " (d2 " + d2 + ")");
+            check(off >= 0f && off < period && Float.isFinite(off),
+                    "(f) fog offset stays finite in [0, period): " + off + " / " + period);
+        }
+        // long crawl at storm drift never escapes the wrap, even across a resize
+        {
+            float off = 0f;
+            for (int f = 0; f < 10000; f++) off = WindMath.advanceFogOffset(off, 1.25f, 1920f);
+            check(off >= 0f && off < 384f, "(f) fog offset wraps over 10000 storm frames: " + off);
+            off = WindMath.advanceFogOffset(off, 1.25f, 3840f); // screen grew: still in range
+            check(off >= 0f && off < 768f, "(f) fog offset survives a resize: " + off);
+        }
+        // N2: zero / negative width can never produce NaN; a non-finite
+        // drift leaves the offset untouched instead of poisoning it.
+        check(Float.isFinite(WindMath.advanceFogOffset(0f, 0.5f, 0f)),
+                "(f) fog offset at zero width is finite");
+        check(WindMath.advanceFogOffset(0f, 0.5f, 0f) == 0.5f,
+                "(f) fog offset at zero width advances by the drift (period floored at 1)");
+        check(Float.isFinite(WindMath.advanceFogOffset(10f, 0.5f, -100f)),
+                "(f) fog offset at negative width is finite");
+        check(WindMath.advanceFogOffset(10f, Float.NaN, 1920f) == 10f,
+                "(f) NaN drift leaves the fog offset untouched");
+        check(Float.isFinite(WindMath.advanceFogOffset(Float.NaN, 0.5f, 1920f)),
+                "(f) NaN offset resets to a finite value");
+        // the view really uses the helper (source assertion): no absolute
+        // frame*drift recomputation left in drawFog.
+        String skySrcFog = readSource("app/java/com/leo/salah/SkyView.java");
+        check(skySrcFog.contains("advanceFogOffset(fogOffset, drift, w)"),
+                "(f) SkyView.drawFog advances the accumulated fog offset");
+        check(!skySrcFog.contains("frame * drift"),
+                "(f) no frame*drift recomputation left in SkyView");
         System.out.println("  (f) wind: one linear scale — 5000 random speeds + strict ladder 3..100 + sweep + 0/6/20/40/100 pins");
 
         // ================= (g) gear pinned LEFT in both moods =================

@@ -56,6 +56,7 @@ public class SkyView extends View {
     private float windDirDeg = -1;        // direction wind comes FROM; -1 unknown
     private int flash;                    // lightning frames remaining
     private long frame;                   // animation frame counter
+    private float fogOffset;              // accumulated fog crawl, px (wraps at 0.2*w)
     private final Random animRnd = new Random();
 
     public SkyView(Context c) {
@@ -475,11 +476,15 @@ public class SkyView extends View {
         // Fog bands crawl downwind at half the cloud speed (WindMath),
         // wrapping so the drift never runs away; the sine term is the
         // fog breathing in place. Calm air: no crawl, only the breath.
+        // The crawl offset is ACCUMULATED per frame (WindMath), not
+        // recomputed as frame*drift: when the wind changes the band
+        // moves by one frame's new drift instead of teleporting
+        // (review N1). The step is NaN-safe at zero width (N2).
         float drift = WindMath.fogDriftPxPerFrame(windKmh);
-        float travel = (frame * drift) % (w * 0.2f);
+        fogOffset = WindMath.advanceFogOffset(fogOffset, drift, w);
         for (int i = 0; i < 3; i++) {
             float y = h * (0.35f + i * 0.16f);
-            float shift = travel + (float) (Math.sin(frame * 0.02 + i * 2.1) * w * 0.02);
+            float shift = fogOffset + (float) (Math.sin(frame * 0.02 + i * 2.1) * w * 0.02);
             rect.set(-w * 0.1f + shift, y, w * 1.1f + shift, y + h * 0.09f);
             paint.setAlpha(55);
             canvas.drawRoundRect(rect, h * 0.045f, h * 0.045f, paint);

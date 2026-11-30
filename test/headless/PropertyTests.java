@@ -260,32 +260,83 @@ public class PropertyTests {
         p.setHijriOffset(0);
         System.out.println("  (e) event cycling: rotationIndex fuzz + upcoming() over offsets -2..2");
 
-        // ================= (f) wind bounded by wind speed =================
-        // v2.8: a 6 km/h breeze is near-still — no lean, no sway, clouds at
-        // the calm-air floor. Deadbands: drift flat to 8 km/h, streaks flat
-        // to 6 km/h, lean/sway flat to 8 km/h.
+        // ================= (f) wind: one linear scale, strictly monotone =================
+        // v2.8 revision (Haythem's correction of the v2.8 deadbands): a single
+        // shared factor windFactor = speed/100 over 0..100 km/h drives every
+        // element — no flat zones, so 3 km/h is strictly slower than 6, 6 than
+        // 8, 9, 10, 11, 20, 40, 100. 0 km/h is still; 6 km/h stays slow
+        // (cloud drift 0.15 px/frame, ~1 px/s); 100 km/h is capped.
+        // Sway *frequency* is the one deliberate exception: sqrt of the
+        // factor (see WindMath) — still strictly increasing, but the rhythm
+        // stays alive in a breeze instead of freezing to a ~55 s period.
         for (int i = 0; i < 5000; i++) {
             float speed = RND.nextFloat() * 200; // 0..200 km/h
             if (RND.nextInt(10) == 0) speed = -RND.nextFloat() * 50; // negative (bad sensor)
             if (RND.nextInt(20) == 0) speed = 1000 + RND.nextFloat() * 9000; // storm extreme
+            float f = WindMath.windFactor(speed);
+            check(f >= 0f && f <= 1f, "(f) windFactor in [0,1]: " + speed + " -> " + f);
+            check(Math.abs(f - Math.max(0f, Math.min(1f, speed / 100f))) < 1e-6,
+                    "(f) windFactor is exactly speed/100 clamped: " + speed + " -> " + f);
             float drift = WindMath.cloudDriftPxPerFrame(speed);
-            check(drift >= 0.15f && drift <= 2.5f, "(f) cloud drift bounded [0.15,2.5]: " + speed + " -> " + drift);
-            check(Math.abs(drift - Math.min(2.5f, 0.15f + Math.max(0f, speed - 8f) * 0.057f)) < 1e-4,
-                    "(f) drift is exactly the deadband formula: " + speed + " -> " + drift);
+            check(drift >= 0f && drift <= 2.5f, "(f) cloud drift bounded [0,2.5]: " + speed + " -> " + drift);
+            check(Math.abs(drift - 2.5f * f) < 1e-6,
+                    "(f) drift is exactly 2.5*factor: " + speed + " -> " + drift);
             float streak = WindMath.windStreakPxPerFrame(speed);
-            check(Math.abs(streak - (3f + Math.max(0f, speed - 6f) * 0.5f)) < 1e-4,
-                    "(f) streak is exactly the deadband formula: " + speed + " -> " + streak);
+            check(Math.abs(streak - 20f * f) < 1e-6,
+                    "(f) streak is exactly 20*factor: " + speed + " -> " + streak);
+            float fog = WindMath.fogDriftPxPerFrame(speed);
+            check(Math.abs(fog - 0.5f * drift) < 1e-6,
+                    "(f) fog drift is half the cloud drift: " + speed + " -> " + fog);
             float lean = WindMath.leanAmount(speed);
             check(lean >= 0f && lean <= 1f, "(f) leanAmount in [0,1]: " + speed + " -> " + lean);
+            check(Math.abs(lean - f) < 1e-6, "(f) leanAmount is the factor: " + speed + " -> " + lean);
             float lx = WindMath.leanX(speed, RND.nextFloat() * 360f);
             check(lx >= -1f && lx <= 1f, "(f) leanX in [-1,1]: " + speed + " -> " + lx);
             float swayS = WindMath.swaySpeed(speed);
-            check(swayS >= 0.05f && swayS <= 0.27f + 1e-6, "(f) swaySpeed in [0.05,0.27]: " + speed + " -> " + swayS);
+            check(swayS >= 0f && swayS <= 0.27f + 1e-6, "(f) swaySpeed in [0,0.27]: " + speed + " -> " + swayS);
+            check(Math.abs(swayS - 0.27f * (float) Math.sqrt(f)) < 1e-6,
+                    "(f) swaySpeed is 0.27*sqrt(factor): " + speed + " -> " + swayS);
             float swayA = WindMath.swayAmp(speed);
             check(swayA >= 0f && swayA <= 0.67f + 1e-6, "(f) swayAmp in [0,0.67]: " + speed + " -> " + swayA);
-            check(Math.abs(swayA - lean * 0.67f) < 1e-6, "(f) swayAmp is lean*0.67 (no base sway): " + speed + " -> " + swayA);
+            check(Math.abs(swayA - lean * 0.67f) < 1e-6, "(f) swayAmp is lean*0.67: " + speed + " -> " + swayA);
+            // rain/snow drift with a fixed east wind (from 270 = blows east):
+            // strictly increasing in speed, 0 at calm, signed by direction.
+            float rain = WindMath.rainDriftPxPerFrame(speed, 270f, 20f);
+            check(Math.abs(rain - lean * 20f * 0.8f) < 1e-4,
+                    "(f) rain drift is leanX*fall*0.8: " + speed + " -> " + rain);
+            float snow = WindMath.snowDriftPxPerFrame(speed, 270f);
+            check(Math.abs(snow - 14f * lean) < 1e-6,
+                    "(f) snow drift is 14*leanX: " + speed + " -> " + snow);
+            check(Math.abs(WindMath.rainDriftPxPerFrame(speed, 0f, 20f)) < 1e-6,
+                    "(f) north wind: rain falls vertical: " + speed);
+            check(Math.abs(WindMath.snowDriftPxPerFrame(speed, 0f)) < 1e-6,
+                    "(f) north wind: snow falls vertical: " + speed);
         }
-        // monotonicity: more wind never means less drift/streak/lean/sway
+        // strict monotonicity on the speed ladder: every step must move
+        // strictly faster — 3 < 6 < 8 < 9 < 10 < 11 < 20 < 40 < 100.
+        {
+            float[] ladder = {3f, 6f, 8f, 9f, 10f, 11f, 20f, 40f, 100f};
+            for (int i = 1; i < ladder.length; i++) {
+                float lo = ladder[i - 1], hi = ladder[i];
+                check(WindMath.cloudDriftPxPerFrame(hi) > WindMath.cloudDriftPxPerFrame(lo),
+                        "(f) cloud drift strictly increases: " + lo + " -> " + hi);
+                check(WindMath.windStreakPxPerFrame(hi) > WindMath.windStreakPxPerFrame(lo),
+                        "(f) wind streaks strictly increase: " + lo + " -> " + hi);
+                check(WindMath.fogDriftPxPerFrame(hi) > WindMath.fogDriftPxPerFrame(lo),
+                        "(f) fog drift strictly increases: " + lo + " -> " + hi);
+                check(WindMath.leanAmount(hi) > WindMath.leanAmount(lo),
+                        "(f) lean strictly increases: " + lo + " -> " + hi);
+                check(WindMath.swayAmp(hi) > WindMath.swayAmp(lo),
+                        "(f) sway amplitude strictly increases: " + lo + " -> " + hi);
+                check(WindMath.swaySpeed(hi) > WindMath.swaySpeed(lo),
+                        "(f) sway speed strictly increases: " + lo + " -> " + hi);
+                check(WindMath.rainDriftPxPerFrame(hi, 270f, 20f) > WindMath.rainDriftPxPerFrame(lo, 270f, 20f),
+                        "(f) rain drift strictly increases: " + lo + " -> " + hi);
+                check(WindMath.snowDriftPxPerFrame(hi, 270f) > WindMath.snowDriftPxPerFrame(lo, 270f),
+                        "(f) snow drift strictly increases: " + lo + " -> " + hi);
+            }
+        }
+        // monotonicity sweep: more wind never means less movement
         float prevD = -1, prevS = -1, prevL = -1;
         for (float speed = 0; speed <= 200; speed += 0.5f) {
             float d = WindMath.cloudDriftPxPerFrame(speed);
@@ -294,24 +345,41 @@ public class PropertyTests {
             check(d >= prevD && s >= prevS && l >= prevL, "(f) wind outputs monotone in speed");
             prevD = d; prevS = s; prevL = l;
         }
-        check(WindMath.cloudDriftPxPerFrame(0) == 0.15f, "(f) calm drift is the 0.15 floor");
+        // calm is still; 6 km/h is slow in absolute terms; 100 km/h is capped
+        check(WindMath.windFactor(0) == 0f, "(f) calm factor is 0");
+        check(WindMath.cloudDriftPxPerFrame(0) == 0f, "(f) calm clouds are still");
+        check(WindMath.windStreakPxPerFrame(0) == 0f, "(f) calm streaks are still");
+        check(WindMath.leanAmount(0) == 0f, "(f) calm lean is 0");
+        check(WindMath.swayAmp(0) == 0f, "(f) calm sway amplitude is 0");
+        check(WindMath.swaySpeed(0) == 0f, "(f) calm sway speed is 0");
+        check(WindMath.rainDriftPxPerFrame(0, 270f, 20f) == 0f, "(f) calm rain falls vertical");
+        check(WindMath.snowDriftPxPerFrame(0, 270f) == 0f, "(f) calm snow falls vertical");
+        check(Math.abs(WindMath.cloudDriftPxPerFrame(6) - 0.15f) < 1e-6, "(f) 6 km/h drift 0.15 px/frame (~1 px/s)");
+        check(WindMath.cloudDriftPxPerFrame(6) < 0.2f, "(f) 6 km/h drift under 0.2 px/frame");
+        check(Math.abs(WindMath.windStreakPxPerFrame(6) - 1.2f) < 1e-6, "(f) 6 km/h streaks 1.2 px/frame");
+        check(Math.abs(WindMath.leanAmount(6) - 0.06f) < 1e-6, "(f) 6 km/h lean 0.06");
+        check(Math.abs(WindMath.swayAmp(6) - 0.0402f) < 1e-4, "(f) 6 km/h sway amp 0.04");
+        check(WindMath.swaySpeed(6) > 0.05f && WindMath.swaySpeed(6) < 0.08f,
+                "(f) 6 km/h sway period ~13 s (sqrt curve): " + WindMath.swaySpeed(6));
         check(WindMath.cloudDriftPxPerFrame(10) < 1.0f, "(f) 10 km/h drift under 1 px/frame");
-        // v2.8 pins: 0/6/20/40 km/h — the 6 km/h breeze is near-still
-        check(WindMath.cloudDriftPxPerFrame(6) == 0.15f, "(f) 6 km/h drift is the calm floor 0.15");
-        check(WindMath.windStreakPxPerFrame(6) == 3f, "(f) 6 km/h streaks crawl at 3 px/frame");
-        check(WindMath.leanAmount(6) == 0f, "(f) 6 km/h lean is 0");
-        check(WindMath.swayAmp(6) == 0f, "(f) 6 km/h sway amplitude is 0");
-        check(WindMath.swaySpeed(6) == 0.05f, "(f) 6 km/h sway period is the calm ~17 s");
-        check(Math.abs(WindMath.cloudDriftPxPerFrame(20) - 0.834f) < 1e-3, "(f) 20 km/h drift 0.834 px/frame");
-        check(WindMath.windStreakPxPerFrame(20) == 10f, "(f) 20 km/h streaks 10 px/frame");
-        check(Math.abs(WindMath.leanAmount(20) - 0.375f) < 1e-6, "(f) 20 km/h lean 0.375");
-        check(Math.abs(WindMath.swayAmp(20) - 0.25125f) < 1e-5, "(f) 20 km/h sway amp 0.251");
-        check(Math.abs(WindMath.cloudDriftPxPerFrame(40) - 1.974f) < 1e-3, "(f) 40 km/h drift 1.974 px/frame");
-        check(WindMath.windStreakPxPerFrame(40) == 20f, "(f) 40 km/h streaks 20 px/frame");
-        check(WindMath.leanAmount(40) == 1f, "(f) 40 km/h lean is full");
-        check(WindMath.swayAmp(40) == 0.67f, "(f) 40 km/h sway amp is full 0.67");
-        check(WindMath.swaySpeed(40) == 0.27f, "(f) 40 km/h sway is the ~3 s gale");
-        System.out.println("  (f) wind bounds: 5000 random speeds + monotone sweep 0..200 km/h + 0/6/20/40 pins");
+        check(Math.abs(WindMath.cloudDriftPxPerFrame(20) - 0.5f) < 1e-6, "(f) 20 km/h drift 0.5 px/frame");
+        check(Math.abs(WindMath.windStreakPxPerFrame(20) - 4f) < 1e-6, "(f) 20 km/h streaks 4 px/frame");
+        check(Math.abs(WindMath.leanAmount(20) - 0.2f) < 1e-6, "(f) 20 km/h lean 0.2");
+        check(Math.abs(WindMath.swayAmp(20) - 0.134f) < 1e-4, "(f) 20 km/h sway amp 0.134");
+        check(Math.abs(WindMath.cloudDriftPxPerFrame(40) - 1.0f) < 1e-6, "(f) 40 km/h drift 1.0 px/frame");
+        check(Math.abs(WindMath.windStreakPxPerFrame(40) - 8f) < 1e-6, "(f) 40 km/h streaks 8 px/frame");
+        check(Math.abs(WindMath.leanAmount(40) - 0.4f) < 1e-6, "(f) 40 km/h lean 0.4");
+        check(Math.abs(WindMath.swayAmp(40) - 0.268f) < 1e-4, "(f) 40 km/h sway amp 0.268");
+        check(Math.abs(WindMath.swaySpeed(40) - 0.27f * (float) Math.sqrt(0.4f)) < 1e-6,
+                "(f) 40 km/h sway speed is 0.27*sqrt(0.4)");
+        check(WindMath.cloudDriftPxPerFrame(100) == 2.5f, "(f) 100 km/h drift caps at 2.5 px/frame");
+        check(WindMath.windStreakPxPerFrame(100) == 20f, "(f) 100 km/h streaks cap at 20 px/frame");
+        check(WindMath.leanAmount(100) == 1f, "(f) 100 km/h lean is full");
+        check(WindMath.swayAmp(100) == 0.67f, "(f) 100 km/h sway amp is full 0.67");
+        check(WindMath.swaySpeed(100) == 0.27f, "(f) 100 km/h sway is the ~3.3 s storm");
+        check(WindMath.cloudDriftPxPerFrame(200) == 2.5f, "(f) 200 km/h drift still caps at 2.5");
+        check(WindMath.windFactor(-5f) == 0f, "(f) negative speed clamps to 0");
+        System.out.println("  (f) wind: one linear scale — 5000 random speeds + strict ladder 3..100 + sweep + 0/6/20/40/100 pins");
 
         // ================= (g) gear pinned LEFT in both moods =================
         String mainSrc = readSource("app/java/com/leo/salah/MainActivity.java");

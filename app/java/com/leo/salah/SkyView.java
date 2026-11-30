@@ -397,8 +397,9 @@ public class SkyView extends View {
         paint.setColor(base);
         paint.setAlpha(alpha);
         float r = h * 0.055f;
-        // drift follows the real wind speed (WindMath), not a fixed per-kind
-        // constant: a calm sky barely moves, a 40 km/h wind is ~16 px/s.
+        // Drift follows the real wind speed (WindMath), one linear
+        // scale for every element: 0 at calm, 0.15 px/frame (~1 px/s)
+        // at 6 km/h, 1.0 at 40 km/h (~7 px/s), 2.5 at 100 km/h.
         float drift = WindMath.cloudDriftPxPerFrame(windKmh);
         for (int i = 0; i < count; i++) {
             cx[i] += drift;
@@ -419,11 +420,21 @@ public class SkyView extends View {
         paint.setColor(0xFF9FC8E8);
         paint.setAlpha(170);
         paint.setStrokeWidth(Math.max(2, w / 480));
+        // Wind slants the rain: each drop drifts sideways in proportion
+        // to its fall speed (WindMath), and the streak is drawn along
+        // its velocity vector — exactly one frame's displacement — so
+        // it stays a continuous streak at any wind speed instead of
+        // disconnected dots. Calm air: vertical rain, no slant.
         for (int i = 0; i < n; i++) {
-            dy[i] += ds[i] * speed;
+            float fall = ds[i] * speed;
+            float vx = WindMath.rainDriftPxPerFrame(windKmh, windDirDeg, fall);
+            dx[i] += vx;
+            dy[i] += fall;
+            if (dx[i] < -20) dx[i] = w + 20;
+            else if (dx[i] > w + 20) dx[i] = -20;
             if (dy[i] > h) resetDrop(i, animRnd, false);
             float x = dx[i], y = dy[i];
-            canvas.drawLine(x, y, x - 4, y + 20, paint);
+            canvas.drawLine(x - vx, y - fall, x, y, paint);
         }
         paint.setAlpha(255);
         if (lightning) {
@@ -441,9 +452,17 @@ public class SkyView extends View {
 
     private void drawSnow(Canvas canvas) {
         paint.setColor(0xFFFFFFFF);
+        // Snow falls slowly so the wind dominates it: flakes drift
+        // sideways with the wind (WindMath) on top of their own
+        // flutter wobble — a gentle wander in a breeze, nearly
+        // horizontal in a blizzard. Wrapped so the population stays
+        // on screen instead of streaming off downwind.
         for (int i = 0; i < 70; i++) {
             dy[i] += ds[i] * 4;
             dx[i] += (float) Math.sin((dy[i] + i * 37) * 0.05) * 1.5f;
+            dx[i] += WindMath.snowDriftPxPerFrame(windKmh, windDirDeg);
+            if (dx[i] < -20) dx[i] = w + 20;
+            else if (dx[i] > w + 20) dx[i] = -20;
             if (dy[i] > h) resetDrop(i, animRnd, false);
             paint.setAlpha(200);
             canvas.drawCircle(dx[i], dy[i], 2 + ds[i] * 3, paint);
@@ -453,9 +472,14 @@ public class SkyView extends View {
 
     private void drawFog(Canvas canvas) {
         paint.setColor(0xFFC9D4E2);
+        // Fog bands crawl downwind at half the cloud speed (WindMath),
+        // wrapping so the drift never runs away; the sine term is the
+        // fog breathing in place. Calm air: no crawl, only the breath.
+        float drift = WindMath.fogDriftPxPerFrame(windKmh);
+        float travel = (frame * drift) % (w * 0.2f);
         for (int i = 0; i < 3; i++) {
             float y = h * (0.35f + i * 0.16f);
-            float shift = (float) (Math.sin(frame * 0.02 + i * 2.1) * w * 0.05);
+            float shift = travel + (float) (Math.sin(frame * 0.02 + i * 2.1) * w * 0.02);
             rect.set(-w * 0.1f + shift, y, w * 1.1f + shift, y + h * 0.09f);
             paint.setAlpha(55);
             canvas.drawRoundRect(rect, h * 0.045f, h * 0.045f, paint);

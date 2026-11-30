@@ -32,6 +32,7 @@ public class SalahDream extends DreamService {
                 if (dashboard != null) dashboard.tick();
                 if (sky != null && dashboard != null) {
                     sky.setPhase(dashboard.phasePrayer(), dashboard.phaseProgress());
+                    sky.setBrightness(dashboard.skyBrightness());
                     sky.setWeatherKind(dashboard.weatherKind());
                     sky.setWind(dashboard.windKmh(), dashboard.windDirDeg());
                 }

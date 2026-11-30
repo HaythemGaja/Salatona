@@ -148,7 +148,7 @@ with tempfile.TemporaryDirectory(prefix='salatona-tests-') as tmp:
  sources=[]
  for name,text in stubs.items():
   p=tmp/name; p.parent.mkdir(parents=True,exist_ok=True); p.write_text(text); sources.append(str(p))
- for name in ['PrayerTimes','PrayerCalc','Daylight','Prefs','Lang','Cities','RamadanWindow','WindMath','AthanTiming','IslamicEvents','AthanScheduler','AthanAlarmReceiver','Weather','AthanNotifPolicy']:
+ for name in ['PrayerTimes','PrayerCalc','Daylight','Prefs','Lang','Cities','RamadanWindow','WindMath','AthanTiming','IslamicEvents','AthanScheduler','AthanAlarmReceiver','Weather','AthanNotifPolicy','SkyScene']:
   sources.append(str(root/'app/java/com/leo/salah'/f'{name}.java'))
  # Compile-only stand-ins for classes the scheduler/receiver reference but the
  # harness never runs (real MainActivity/AthanOverlayService need the Android UI).

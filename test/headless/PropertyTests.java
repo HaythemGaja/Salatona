@@ -977,6 +977,54 @@ public class PropertyTests {
                 "(p) DashboardView still flips with the language (Settings-only scope)");
         System.out.println("  (p) Settings LTR: forced in onCreate + keys/chevrons/dialogs unconditional, dashboard untouched");
 
+        // ================= (q) v2.8: dashboard background steps every 2 hours =================
+        // The scene still follows the current prayer; only its brightness
+        // steps, every 2 h, through 3 variants on a 6 h cycle — never a
+        // different scene at the wrong time of day.
+        for (int h = 0; h < 24; h++) {
+            check(SkyScene.variantForHour(h) == (h / 2) % 3,
+                    "(q) variant for hour " + h + " is " + ((h / 2) % 3));
+            check(SkyScene.brightnessForHour(h) >= 0.88f && SkyScene.brightnessForHour(h) <= 1.12f,
+                    "(q) brightness for hour " + h + " stays in [0.88,1.12]");
+            if (h % 2 == 0) check(SkyScene.variantForHour(h) != SkyScene.variantForHour((h + 23) % 24),
+                    "(q) variant changes at the " + h + ":00 boundary");
+        }
+        check(SkyScene.variantForHour(0) == 0 && SkyScene.variantForHour(2) == 1
+                && SkyScene.variantForHour(4) == 2 && SkyScene.variantForHour(6) == 0,
+                "(q) variants cycle 0,1,2,0 over 0/2/4/6h");
+        check(SkyScene.variantForHour(24) == 0 && SkyScene.variantForHour(-2) == 2,
+                "(q) variant wraps past midnight and handles negative hours");
+        check(SkyScene.brightnessForVariant(0) == 1.0f, "(q) variant 0 is as painted");
+        check(SkyScene.brightnessForVariant(1) == 1.12f, "(q) variant 1 is a touch brighter");
+        check(SkyScene.brightnessForVariant(2) == 0.88f, "(q) variant 2 is a touch dimmer");
+        check(SkyScene.brightnessForVariant(3) == 1.0f && SkyScene.brightnessForVariant(-1) == 0.88f,
+                "(q) brightness is periodic in the variant");
+        int[] counts = new int[3];
+        for (int h = 0; h < 24; h++) counts[SkyScene.variantForHour(h)]++;
+        check(counts[0] == 8 && counts[1] == 8 && counts[2] == 8,
+                "(q) each variant covers exactly 8 hours a day");
+        // scaleColor: identity, halving, clamping, alpha preserved
+        check(SkyScene.scaleColor(0xFF804020, 1.0f) == 0xFF804020, "(q) scaleColor 1.0 is identity");
+        check(SkyScene.scaleColor(0xFF804020, 0.5f) == 0xFF402010, "(q) scaleColor 0.5 halves the channels");
+        check(SkyScene.scaleColor(0xFFC8C8C8, 1.12f) == 0xFFE0E0E0, "(q) scaleColor 1.12 brightens 200->224");
+        check(SkyScene.scaleColor(0xFFFAFAFA, 1.12f) == 0xFFFFFFFF, "(q) scaleColor clamps at 255");
+        check(SkyScene.scaleColor(0x80404040, 2.0f) == 0x80808080, "(q) scaleColor keeps alpha");
+        check(SkyScene.scaleColor(0xFF804020, 0f) == 0xFF000000, "(q) scaleColor 0 is black");
+        // wiring (source assertions — SkyView/DashboardView need the Android UI)
+        String skySrc = readSource("app/java/com/leo/salah/SkyView.java");
+        check(skySrc.contains("public void setBrightness(float f)"),
+                "(q) SkyView has setBrightness");
+        check(skySrc.contains("SkyScene.scaleColor(colors[i], brightness)"),
+                "(q) SkyView gradient scales its colours by the brightness");
+        String dashSrcQ = readSource("app/java/com/leo/salah/DashboardView.java");
+        check(dashSrcQ.contains("SkyScene.brightnessForHour("),
+                "(q) DashboardView computes the brightness from the hour");
+        for (String f : new String[]{"MainActivity.java", "AmbientActivity.java", "SalahDream.java"}) {
+            check(readSource("app/java/com/leo/salah/" + f).contains("sky.setBrightness(dashboard.skyBrightness())"),
+                    "(q) " + f + " passes the brightness to the sky each tick");
+        }
+        System.out.println("  (q) 2-hour sky variant: 24-hour sweep + scaleColor + ticker wiring");
+
         // ================= FILED BUGS (current behaviour, asserted to document it) ============
         // B1/B2 were fixed in v2.7: their assertions below now assert the FIXED
         // behaviour (inverted on fix, per the note that used to be here).

@@ -27,6 +27,9 @@ import static com.leo.salah.Weather.WIND;
  * Fajr = dawn with a rising sun, Dhuhr = high midday sun, Asr = golden
  * afternoon with a descending sun, Maghrib = sunset, Isha = night with
  * moon and stars. The sun/moon travel as the prayer period progresses.
+ * Since v2.8 the scene's brightness also steps every 2 hours (see
+ * SkyScene / setBrightness), so the background changes more often than
+ * once a salah without ever painting the wrong time of day.
  *
  * Live weather overlays (clouds, rain, snow, fog, wind streaks, lightning)
  * come from the cached Open-Meteo feed via setWeatherKind().
@@ -47,6 +50,7 @@ public class SkyView extends View {
 
     private int prayer = 4;               // current prayer 0..4
     private float progress;               // 0..1 through the prayer period
+    private float brightness = 1f;        // 2-hour sky variant factor (v2.8)
     private int weatherKind = CLEAR;
     private float windKmh;                // current wind speed (for tree/grass lean)
     private float windDirDeg = -1;        // direction wind comes FROM; -1 unknown
@@ -62,6 +66,16 @@ public class SkyView extends View {
     public void setPhase(int prayerIdx, float prog) {
         prayer = Math.max(0, Math.min(4, prayerIdx));
         progress = Math.max(0f, Math.min(1f, prog));
+        invalidate();
+    }
+
+    /**
+     * 2-hour sky variant brightness (v2.8): scales the sky gradient so
+     * the background steps every 2 hours instead of only at each salah.
+     * The scene itself (which prayer, sun/moon position) is untouched.
+     */
+    public void setBrightness(float f) {
+        brightness = Math.max(0.5f, Math.min(1.5f, f));
         invalidate();
     }
 
@@ -467,7 +481,13 @@ public class SkyView extends View {
     // ---------------- helpers ----------------
 
     private void gradient(Canvas canvas, int[] colors, float[] stops) {
-        paint.setShader(new LinearGradient(0, 0, 0, h, colors, stops,
+        int[] scaled = colors;
+        if (brightness != 1f) {
+            scaled = new int[colors.length];
+            for (int i = 0; i < colors.length; i++)
+                scaled[i] = SkyScene.scaleColor(colors[i], brightness);
+        }
+        paint.setShader(new LinearGradient(0, 0, 0, h, scaled, stops,
                 Shader.TileMode.CLAMP));
         canvas.drawRect(0, 0, w, h, paint);
         paint.setShader(null);

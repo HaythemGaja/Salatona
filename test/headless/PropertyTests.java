@@ -953,6 +953,30 @@ public class PropertyTests {
                 "(o) dictionary has the new 'Alternate languages' entry");
         System.out.println("  (o) language section: renamed labels translate + old labels gone + interaction note");
 
+        // ================= (p) v2.8: Settings stays LTR in Arabic =================
+        // Source assertions — SettingsActivity needs the Android UI, so it
+        // is not headless-runnable. The dashboard must keep flipping: only
+        // Settings is forced LTR.
+        check(!settingsSrc.contains("Lang.rtl()"),
+                "(p) no Lang.rtl() left anywhere in SettingsActivity");
+        check(settingsSrc.contains("getWindow().getDecorView().setLayoutDirection(View.LAYOUT_DIRECTION_LTR)"),
+                "(p) Settings decor view is forced LTR in onCreate");
+        check(settingsSrc.contains("root.setLayoutDirection(View.LAYOUT_DIRECTION_LTR)"),
+                "(p) Settings root is forced LTR in onCreate");
+        check(settingsSrc.contains("int towardRail = KeyEvent.KEYCODE_DPAD_LEFT;"),
+                "(p) D-pad Left always goes back to the rail");
+        check(settingsSrc.contains("&& keyCode == KeyEvent.KEYCODE_DPAD_RIGHT)"),
+                "(p) D-pad Right always enters a category from the rail");
+        check(!settingsSrc.contains("‹"),
+                "(p) no left-pointing chevron left in Settings");
+        check(settingsSrc.contains("window.getDecorView().setLayoutDirection(View.LAYOUT_DIRECTION_LTR)"),
+                "(p) Settings dialogs are LTR too");
+        check(readSource("app/java/com/leo/salah/MainActivity.java").contains("Lang.rtl()"),
+                "(p) dashboard still flips with the language (Settings-only scope)");
+        check(readSource("app/java/com/leo/salah/DashboardView.java").contains("Lang.rtl()"),
+                "(p) DashboardView still flips with the language (Settings-only scope)");
+        System.out.println("  (p) Settings LTR: forced in onCreate + keys/chevrons/dialogs unconditional, dashboard untouched");
+
         // ================= FILED BUGS (current behaviour, asserted to document it) ============
         // B1/B2 were fixed in v2.7: their assertions below now assert the FIXED
         // behaviour (inverted on fix, per the note that used to be here).

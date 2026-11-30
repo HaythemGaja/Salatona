@@ -107,6 +107,14 @@ public class SettingsActivity extends BaseActivity {
                 0, ViewGroup.LayoutParams.MATCH_PARENT, 1f));
         setContentView(root);
 
+        // Settings always stays left-to-right, even in Arabic: the rail
+        // stays on the left, chevrons point right, D-pad Left goes back
+        // to the rail. (The dashboard and other screens still flip with
+        // the language.) Lang.localize only touches text and locale, so
+        // it cannot undo this.
+        getWindow().getDecorView().setLayoutDirection(View.LAYOUT_DIRECTION_LTR);
+        root.setLayoutDirection(View.LAYOUT_DIRECTION_LTR);
+
         rebuildContent();
         paintNavs();
         restoreFocus();
@@ -168,7 +176,8 @@ public class SettingsActivity extends BaseActivity {
 
     @Override
     public boolean dispatchKeyEvent(KeyEvent event) {
-        int towardRail = Lang.rtl() ? KeyEvent.KEYCODE_DPAD_RIGHT : KeyEvent.KEYCODE_DPAD_LEFT;
+        // Settings is LTR always: D-pad Left goes back to the rail.
+        int towardRail = KeyEvent.KEYCODE_DPAD_LEFT;
         if (event.getAction() == KeyEvent.ACTION_DOWN && !onRail && event.getKeyCode() == towardRail) {
             onRail = true;
             navRows[category].requestFocus();
@@ -275,8 +284,7 @@ public class SettingsActivity extends BaseActivity {
         row.setOnClickListener(v -> openCategory(i));
         row.setOnKeyListener((v, keyCode, e) -> {
             if (e.getAction() == KeyEvent.ACTION_DOWN
-                    && keyCode == (Lang.rtl() ? KeyEvent.KEYCODE_DPAD_LEFT
-                            : KeyEvent.KEYCODE_DPAD_RIGHT)) {
+                    && keyCode == KeyEvent.KEYCODE_DPAD_RIGHT) {
                 openCategory(i);
                 return true;
             }
@@ -760,7 +768,7 @@ public class SettingsActivity extends BaseActivity {
         return t;
     }
 
-    /** Right-side value pill, gold, with ‹ › affordance for adjustable rows. */
+    /** Right-side value pill, gold, with › affordance for adjustable rows. */
     private TextView rowValue() {
         TextView v = Ui.label(this, "", 16, Ui.GOLD_BRIGHT);
         v.setGravity(Gravity.END);
@@ -777,7 +785,7 @@ public class SettingsActivity extends BaseActivity {
         TextView v = rowValue();
         v.setTextColor(Ui.DIM);
         v.setTextSize(14);
-        v.setText(Lang.t(value) + (Lang.rtl() ? "  ‹" : "  ›"));
+        v.setText(Lang.t(value) + "  ›");
         inner.addView(v);
         LinearLayout row = baseRow(lab, v);
         row.addView(inner);
@@ -791,7 +799,7 @@ public class SettingsActivity extends BaseActivity {
         inner.addView(lab);
         TextView v = rowValue();
         v.setTextColor(Ui.DIM);
-        v.setText(Lang.rtl() ? "‹" : "›");
+        v.setText("›");
         inner.addView(v);
         LinearLayout row = baseRow(lab, v);
         row.addView(inner);
@@ -812,7 +820,7 @@ public class SettingsActivity extends BaseActivity {
         row.addView(inner);
         Runnable paint = () -> {
             int selected = Math.max(0, Math.min(options.length - 1, cur.getAsInt()));
-            value.setText(Lang.t(options[selected]) + (Lang.rtl() ? "  ‹" : "  ›"));
+            value.setText(Lang.t(options[selected]) + "  ›");
             row.setContentDescription(Lang.t(label) + ", " + Lang.t(options[selected]));
         };
         paint.run();
@@ -835,8 +843,7 @@ public class SettingsActivity extends BaseActivity {
         dialog.setOnShowListener(d -> {
             android.view.Window window = dialog.getWindow();
             if (window == null) return;
-            window.getDecorView().setLayoutDirection(
-                    Lang.rtl() ? View.LAYOUT_DIRECTION_RTL : View.LAYOUT_DIRECTION_LTR);
+            window.getDecorView().setLayoutDirection(View.LAYOUT_DIRECTION_LTR);
             window.setBackgroundDrawable(Ui.roundBg(Ui.CARD, Ui.dp(this, 24)));
             Lang.localize(window.getDecorView());
             if (dialog.getButton(android.content.DialogInterface.BUTTON_POSITIVE) != null)

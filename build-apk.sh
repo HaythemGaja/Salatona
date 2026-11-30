@@ -1,5 +1,5 @@
 #!/bin/bash
-# Build LeoSalah.apk (versionCode 34 / versionName 2.5)
+# Build LeoSalah.apk (versionCode 37 / versionName 2.8)
 set -e
 cd "$(dirname "$0")"
 JDK="${JAVA_HOME:-$PWD/../jdk}"
@@ -11,8 +11,8 @@ APP="$PWD/app"
 OUT="$PWD/build/out"
 KEYSTORE="${KEYSTORE:-$PWD/../debug.keystore}"
 APK_NAME="LeoSalah.apk"
-VER_CODE=36
-VER_NAME="2.7"
+VER_CODE=37
+VER_NAME="2.8"
 
 rm -rf "$OUT"
 mkdir -p "$OUT/gen" "$OUT/classes" "$OUT/dex"

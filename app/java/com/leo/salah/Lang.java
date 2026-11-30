@@ -695,6 +695,8 @@ public final class Lang {
 
         // ---------------- athan overlay ----------------
         put("Dismiss", "إلغاء");
+        put("Stop athan", "إيقاف الأذان");
+        put("No media to pause — stop it in the player app", "لا توجد وسائط لإيقافها — أوقفها من تطبيق المشغّل");
         put("Open adhkar", "فتح الأذكار");
         put("Adhkar · open the collection", "أذكار · افتح المجموعة");
         put("🔊 Playing athan…", "🔊 الأذان يعمل…");

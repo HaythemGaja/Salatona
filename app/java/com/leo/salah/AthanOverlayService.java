@@ -30,6 +30,7 @@ import android.view.WindowManager;
 import android.widget.Button;
 import android.widget.LinearLayout;
 import android.widget.TextView;
+import android.widget.Toast;
 
 import java.util.ArrayList;
 import java.util.List;
@@ -82,6 +83,15 @@ public class AthanOverlayService extends Service {
     // overlay button / the athan notification) lives in MediaSessions so
     // it can still be resumed from the kept notification afterwards.
     private final List<MediaController> autoPaused = new ArrayList<>();
+    // true while autoPaused is non-empty (shared with AthanNotifReceiver so
+    // its "nothing to pause" feedback is not shown when the athan already
+    // paused the media itself)
+    private static volatile boolean autoPausedAny;
+    static boolean hasAutoPaused() { return autoPausedAny; }
+    // true while the athan notification is a foreground notification
+    // (receiver rebuilds it in the same kind after a Pause/Resume tap)
+    private static volatile boolean foregroundNotif;
+    static boolean isForegroundNotif() { return foregroundNotif; }
     private Button mediaBtn;
 
     private final Runnable failsafe = this::finishAll;
@@ -625,6 +635,7 @@ public class AthanOverlayService extends Service {
                 MediaSessions.pause(c);
                 autoPaused.add(c);
             }
+            autoPausedAny = !autoPaused.isEmpty();
             updateMediaButton();
         } catch (Exception ignored) {}
     }
@@ -635,6 +646,7 @@ public class AthanOverlayService extends Service {
             for (MediaController c : autoPaused) MediaSessions.play(c);
         } catch (Exception ignored) {}
         autoPaused.clear();
+        autoPausedAny = false;
     }
 
     /** Overlay "Pause media" / "Resume media" button. Athan keeps playing. */
@@ -659,6 +671,13 @@ public class AthanOverlayService extends Service {
                 if (!playing.isEmpty()) {
                     MediaSessions.setManualPaused(playing.get(0));
                     MediaSessions.pause(playing.get(0));
+                } else if (autoPaused.isEmpty()) {
+                    // Nothing Salatona can pause: amplayer (IPTV Smarters)
+                    // exposes no MediaSession and ignores audio focus, so
+                    // say so instead of failing silent — the user stops
+                    // IPTV himself while the athan keeps playing.
+                    Toast.makeText(this, Lang.t("No media to pause — stop it in the player app"),
+                            Toast.LENGTH_SHORT).show();
                 }
             }
             updateMediaButton();
@@ -736,6 +755,7 @@ public class AthanOverlayService extends Service {
         releasePlayer();
         restoreVolume();
         resumeAutoPaused();
+        autoPausedAny = false;
         // a manual pause is NOT forgotten here: the kept athan notification
         // must still be able to resume it after this service is gone
         mediaBtn = null;
@@ -769,17 +789,18 @@ public class AthanOverlayService extends Service {
         // reminder never leaves one behind.
         boolean keep = false;
         try {
-            keep = audioFinished && !pre && kind == null && !notifDismissRequested
-                    && new Prefs(this).keepAthanNotif();
+            keep = AthanNotifPolicy.keepNotifAfterAthan(audioFinished, pre, kind,
+                    notifDismissRequested, new Prefs(this).keepAthanNotif());
         } catch (Exception ignored) {}
         try { stopForeground(true); } catch (Exception ignored) {}
+        foregroundNotif = false;
         if (keep) {
             try {
                 NotificationManager nm = (NotificationManager)
                         getSystemService(NOTIFICATION_SERVICE);
                 if (nm != null) nm.notify(NOTIF_ID, buildMediaNotif(this,
                         athanNotifTitle != null ? athanNotifTitle : lastNotifTitle,
-                        Lang.t("Pause or resume other apps' media")));
+                        Lang.t("Pause or resume other apps' media"), false));
             } catch (Exception ignored) {}
         }
         try {
@@ -803,24 +824,37 @@ public class AthanOverlayService extends Service {
     private Notification buildNotif(String title, String text) {
         lastNotifTitle = title;
         lastNotifText = text;
-        return buildMediaNotif(this, title, text);
+        foregroundNotif = true;
+        return buildMediaNotif(this, title, text, true);
     }
 
-    /** Rebuild with the last title/text (AthanNotifReceiver label refresh). */
+    /** Rebuild with the last title/text (AthanNotifReceiver label refresh),
+     * in the same kind (foreground vs kept) as the notification shown now. */
     static Notification buildMediaNotif(Context ctx) {
         return buildMediaNotif(ctx,
                 lastNotifTitle != null ? lastNotifTitle : Lang.t("Athan"),
                 lastNotifText != null ? lastNotifText
-                        : Lang.t("Pause or resume other apps' media"));
+                        : Lang.t("Pause or resume other apps' media"),
+                isForegroundNotif());
     }
 
     /**
-     * The athan notification. Its actions are the manual media fallback:
-     * Pause/Resume media works with or without the overlay and never
-     * touches the athan audio; Dismiss drops the notification itself
-     * (also without touching the audio or the schedule).
+     * The athan notification.
+     *
+     * <p>Foreground (during the athan): ongoing, with a Pause/Resume media
+     * action and an explicit "Stop athan" action — and deliberately NO
+     * Dismiss action. The old Dismiss cancelled the foreground notification,
+     * which on this box stops the foreground service and the athan with it;
+     * dismissing must never stop the athan (see AthanNotifPolicy). The user
+     * stops IPTV Smarters himself — amplayer exposes no MediaSession and
+     * ignores audio focus, so Salatona cannot pause it.
+     *
+     * <p>Kept (after the athan): a plain notification with Pause/Resume
+     * media and Dismiss — the service is gone, so dismissing it is just
+     * cancelling a notification.
      */
-    static Notification buildMediaNotif(Context ctx, String title, String text) {
+    static Notification buildMediaNotif(Context ctx, String title, String text,
+                                        boolean foreground) {
         if (title == null) title = Lang.t("Athan");
         if (text == null) text = Lang.t("Pause or resume other apps' media");
         Intent open = new Intent(ctx, MainActivity.class);
@@ -830,10 +864,6 @@ public class AthanOverlayService extends Service {
                 .setAction(AthanNotifReceiver.ACTION_TOGGLE_MEDIA);
         PendingIntent togglePi = PendingIntent.getBroadcast(ctx, 8, toggle,
                 PendingIntent.FLAG_UPDATE_CURRENT | PendingIntent.FLAG_IMMUTABLE);
-        Intent dismiss = new Intent(ctx, AthanNotifReceiver.class)
-                .setAction(AthanNotifReceiver.ACTION_DISMISS);
-        PendingIntent dismissPi = PendingIntent.getBroadcast(ctx, 9, dismiss,
-                PendingIntent.FLAG_UPDATE_CURRENT | PendingIntent.FLAG_IMMUTABLE);
         Notification.Builder b = new Notification.Builder(ctx)
                 .setContentTitle(title)
                 .setContentText(text)
@@ -842,10 +872,24 @@ public class AthanOverlayService extends Service {
                 .addAction(new Notification.Action.Builder(
                         android.R.drawable.ic_media_pause,
                         Lang.t(MediaSessions.hasManualPaused()
-                                ? "Resume media" : "Pause media"), togglePi).build())
-                .addAction(new Notification.Action.Builder(
-                        android.R.drawable.ic_menu_close_clear_cancel,
-                        Lang.t("Dismiss"), dismissPi).build());
+                                ? "Resume media" : "Pause media"), togglePi).build());
+        if (foreground) {
+            Intent stop = new Intent(ctx, AthanOverlayService.class).setAction("stop");
+            PendingIntent stopPi = PendingIntent.getService(ctx, 10, stop,
+                    PendingIntent.FLAG_UPDATE_CURRENT | PendingIntent.FLAG_IMMUTABLE);
+            b.addAction(new Notification.Action.Builder(
+                    android.R.drawable.ic_menu_close_clear_cancel,
+                    Lang.t("Stop athan"), stopPi).build());
+            b.setOngoing(true);
+        } else {
+            Intent dismiss = new Intent(ctx, AthanNotifReceiver.class)
+                    .setAction(AthanNotifReceiver.ACTION_DISMISS);
+            PendingIntent dismissPi = PendingIntent.getBroadcast(ctx, 9, dismiss,
+                    PendingIntent.FLAG_UPDATE_CURRENT | PendingIntent.FLAG_IMMUTABLE);
+            b.addAction(new Notification.Action.Builder(
+                    android.R.drawable.ic_menu_close_clear_cancel,
+                    Lang.t("Dismiss"), dismissPi).build());
+        }
         if (Build.VERSION.SDK_INT >= 26) b.setChannelId(CHAN);
         return b.build();
     }

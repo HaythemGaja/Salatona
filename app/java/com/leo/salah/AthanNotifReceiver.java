@@ -11,6 +11,13 @@ import android.widget.Toast;
  * hand, and dismiss the notification itself. These are the manual fallback
  * for the automatic media pause — they work whether or not the athan
  * overlay is on screen, and they never start or stop the athan audio.
+ *
+ * <p>Dismiss is only offered on the KEPT notification after the athan
+ * ends (the service is gone by then, so it just cancels a plain
+ * notification). During the athan the notification is ongoing with a
+ * "Stop athan" action instead — see AthanNotifPolicy: the old Dismiss
+ * cancelled the foreground notification, which on this box stops the
+ * foreground service and the athan with it.
  */
 public class AthanNotifReceiver extends BroadcastReceiver {
 
@@ -27,13 +34,22 @@ public class AthanNotifReceiver extends BroadcastReceiver {
                             Toast.LENGTH_SHORT).show();
                     return;
                 }
+                boolean hadManual = MediaSessions.hasManualPaused();
+                boolean hadPlaying = !MediaSessions.playingOthers(ctx).isEmpty();
                 MediaSessions.toggleManualPause(ctx);
+                if (!hadManual && !hadPlaying && !AthanOverlayService.hasAutoPaused()) {
+                    // Nothing Salatona can pause — amplayer (IPTV Smarters)
+                    // exposes no MediaSession and ignores audio focus, so
+                    // say so instead of failing silent: the user stops IPTV
+                    // himself while the athan keeps playing.
+                    Toast.makeText(ctx, Lang.t("No media to pause — stop it in the player app"),
+                            Toast.LENGTH_SHORT).show();
+                }
                 refresh(ctx); // action label flips Pause <-> Resume
             } else if (ACTION_DISMISS.equals(in.getAction())) {
-                // Never touches athan audio or scheduling: if the athan is
-                // still playing (foreground notification, cannot be swiped
-                // or cancelled yet) the service drops it when the athan
-                // ends instead of keeping it.
+                // Kept notification only (the service is gone): just cancel
+                // the plain notification. Never touches athan audio or
+                // scheduling, and never stops the service.
                 AthanOverlayService.requestNotifDismiss();
                 NotificationManager nm = (NotificationManager)
                         ctx.getSystemService(Context.NOTIFICATION_SERVICE);

@@ -13,7 +13,7 @@ import java.time.temporal.ChronoUnit;
 import java.util.*;
 
 /**
- * Property tests for Salatona — one per bug ever fixed (sections a–k),
+ * Property tests for Salatona — one per bug ever fixed (sections a–m),
  * plus the batch-2 Lang.t memo, plus the task-4 invariants that are
  * headless-testable. Randomised inputs; each property states its domain.
  *
@@ -783,6 +783,51 @@ public class PropertyTests {
             }
         }
         System.out.println("  (w) weather follows the city: request URL + cache invalidation on city change");
+
+        // ================= (m) v2.8: dismissing the athan notification must NOT stop the athan =================
+        // (m1) the contract, as a truth table over all 32 input combinations:
+        // the notification is kept after the athan only when the athan itself
+        // played to the end, it was not a pre-reminder, it was not a gentle
+        // reminder, it was not dismissed, and the keep setting is on.
+        check(!AthanNotifPolicy.dismissStopsAthan(), "(m) dismissing the athan notification never stops the athan");
+        check(AthanNotifPolicy.foregroundNotifOngoing(), "(m) the foreground athan notification is ongoing (not swipeable)");
+        for (int mask = 0; mask < 32; mask++) {
+            boolean audio = (mask & 1) != 0, pre = (mask & 2) != 0, kindNull = (mask & 4) != 0,
+                    dismissed = (mask & 8) != 0, keep = (mask & 16) != 0;
+            boolean expect = audio && !pre && kindNull && !dismissed && keep;
+            check(AthanNotifPolicy.keepNotifAfterAthan(audio, pre, kindNull ? null : "gentle",
+                    dismissed, keep) == expect,
+                    "(m) keepNotif truth table mask=" + mask + " audio=" + audio + " pre=" + pre
+                    + " kindNull=" + kindNull + " dismissed=" + dismissed + " keep=" + keep);
+        }
+        // (m2) the new strings exist in the dictionary (Arabic mode on)
+        p.setLanguage(1); p.setDigits(0); Lang.init(c);
+        check(Lang.t("Stop athan").equals("إيقاف الأذان"), "(m) 'Stop athan' translates to Arabic");
+        check(Lang.t("No media to pause — stop it in the player app").equals("لا توجد وسائط لإيقافها — أوقفها من تطبيق المشغّل"),
+                "(m) 'No media to pause' toast translates to Arabic");
+        p.setLanguage(0); Lang.init(c);
+        // (m3) source assertions: the service builds the foreground
+        // notification ongoing with an explicit "Stop athan" action, and the
+        // Dismiss action exists only in the kept-notification branch.
+        String overlaySrc = readSource("app/java/com/leo/salah/AthanOverlayService.java");
+        check(overlaySrc.contains("setOngoing(true)"), "(m) foreground athan notification is setOngoing(true)");
+        check(overlaySrc.contains("Lang.t(\"Stop athan\")"), "(m) foreground notification has a 'Stop athan' action");
+        check(overlaySrc.contains("buildMediaNotif(this, title, text, true)"), "(m) buildNotif builds the foreground kind");
+        check(overlaySrc.contains("buildMediaNotif(this,") && overlaySrc.contains(", false)"),
+                "(m) finishAll rebuilds the kept notification as the plain kind");
+        int dismissRefs = 0, dIdx = 0;
+        while ((dIdx = overlaySrc.indexOf("ACTION_DISMISS", dIdx)) >= 0) { dismissRefs++; dIdx++; }
+        check(dismissRefs == 1, "(m) ACTION_DISMISS appears exactly once in the service (kept branch only), found " + dismissRefs);
+        check(overlaySrc.contains("AthanNotifPolicy.keepNotifAfterAthan("),
+                "(m) finishAll decides the kept notification through AthanNotifPolicy");
+        check(overlaySrc.contains("Lang.t(\"No media to pause — stop it in the player app\")"),
+                "(m) overlay button says so when nothing is pausable");
+        String receiverSrc = readSource("app/java/com/leo/salah/AthanNotifReceiver.java");
+        check(receiverSrc.contains("AthanOverlayService.hasAutoPaused()"),
+                "(m) receiver toast is suppressed when the athan already auto-paused media");
+        check(receiverSrc.contains("Lang.t(\"No media to pause — stop it in the player app\")"),
+                "(m) receiver says so when nothing is pausable");
+        System.out.println("  (m) dismiss-vs-stop: 32-combo truth table + ongoing/Stop-action source assertions + new strings");
 
         // ================= FILED BUGS (current behaviour, asserted to document it) ============
         // B1/B2 were fixed in v2.7: their assertions below now assert the FIXED

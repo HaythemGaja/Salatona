@@ -850,6 +850,83 @@ public class PropertyTests {
                 "(m) receiver says so when nothing is pausable");
         System.out.println("  (m) dismiss-vs-stop: 32-combo truth table + ongoing/Stop-action source assertions + new strings");
 
+        // ================= (n) v2.8: per-prayer pre-reminder minutes =================
+        // (n1) Prefs: default follows global; per-prayer override wins; 0
+        // turns it off for that prayer even when the global is on; -1
+        // follows the global again.
+        {
+            Context ctxN = new Context();
+            Prefs pn = new Prefs(ctxN);
+            pn.setPreMin(0);
+            for (int i = 0; i < 5; i++) {
+                check(pn.preMin(i) == -1, "(n) per-prayer reminder defaults to follow-global");
+                check(pn.effectivePreMin(i) == 0, "(n) effective reminder defaults to the global 0");
+            }
+            pn.setPreMin(10);
+            for (int i = 0; i < 5; i++) check(pn.effectivePreMin(i) == 10, "(n) global 10 applies to every prayer by default");
+            pn.setPreMin(0, 5);
+            check(pn.effectivePreMin(0) == 5, "(n) Fajr override 5 wins over global 10");
+            check(pn.effectivePreMin(1) == 10, "(n) Dhuhr still follows the global 10");
+            pn.setPreMin(1, 0);
+            check(pn.effectivePreMin(1) == 0, "(n) Dhuhr 0 turns the reminder off despite global 10");
+            pn.setPreMin(0, -1);
+            check(pn.effectivePreMin(0) == 10, "(n) Fajr -1 follows the global again");
+            // option index round-trip for every stored value
+            for (int stored : new int[]{-1, 0, 5, 10, 15, 30})
+                check(Prefs.preMinStored(Prefs.preMinOpt(stored)) == stored, "(n) preMin opt round-trip for " + stored);
+            check(Prefs.preMinStored(99) == 30, "(n) preMinStored clamps out-of-range to 30");
+            check(Prefs.preMinOpt(7) == 0, "(n) preMinOpt of an unknown stored value falls back to global");
+        }
+        // (n2) scheduler: a per-prayer 10-min Fajr reminder arms a pre-alarm
+        // at Fajr minus 10 min while the global is 0 — and no other prayer
+        // gets one.
+        {
+            p.setPreMin(0);
+            for (int i = 0; i < 5; i++) p.setPreMin(i, -1);
+            p.setPreMin(0, 10);
+            Context.testAlarmManager = new AlarmManager();
+            AlarmManager.armedTimes.clear(); AlarmManager.armedIntents.clear();
+            AthanScheduler.scheduleAll(c);
+            Calendar today = Calendar.getInstance();
+            Calendar tomorrow = Calendar.getInstance();
+            tomorrow.add(Calendar.DAY_OF_MONTH, 1);
+            long[] fajr = new long[2];
+            Calendar[] days = {today, tomorrow};
+            for (int d = 0; d < 2; d++) {
+                double[] t = PrayerCalc.timesFor(c, days[d].get(Calendar.YEAR),
+                        days[d].get(Calendar.MONTH) + 1, days[d].get(Calendar.DAY_OF_MONTH));
+                fajr[d] = PrayerCalc.toMillis(t[PrayerCalc.TIME_IDX[0]], days[d]);
+            }
+            int preCount = 0;
+            for (PendingIntent pi : AlarmManager.armedIntents) {
+                Intent in = pi.getIntent();
+                if (in.getBooleanExtra("pre", false)) {
+                    preCount++;
+                    check(in.getIntExtra("prayer", -1) == 0, "(n) the only pre-alarm is Fajr's");
+                    long when = in.getLongExtra("when", -1);
+                    check(when + 10 * 60_000L == fajr[0] || when + 10 * 60_000L == fajr[1],
+                            "(n) Fajr pre-alarm is exactly Fajr minus 10 min: when=" + when);
+                }
+            }
+            check(preCount >= 1 && preCount <= 2, "(n) Fajr pre-alarm armed for today remainder + tomorrow: " + preCount);
+            p.setPreMin(0, -1); // restore: follow global again
+        }
+        // (n3) the per-prayer row exists in Settings (source assertions —
+        // SettingsActivity needs the Android UI, so it is not headless-runnable)
+        String settingsSrc = readSource("app/java/com/leo/salah/SettingsActivity.java");
+        check(settingsSrc.contains("choiceRow(\"Remind before athan\", Prefs.PRAYER_PREMIN_OPTS"),
+                "(n) per-prayer detail page has a 'Remind before athan' row");
+        check(settingsSrc.contains("Prefs.preMinOpt(p.preMin(prayer))")
+                && settingsSrc.contains("Prefs.preMinStored(v)"),
+                "(n) per-prayer row reads/writes through the preMin opt helpers");
+        check(settingsSrc.contains("PRAYER_PREMIN_OPTS[Prefs.preMinOpt(p.preMin(i))]"),
+                "(n) per-prayer status line shows the reminder");
+        check(readSource("app/java/com/leo/salah/AthanScheduler.java").contains("p.effectivePreMin(i)"),
+                "(n) scheduler uses the effective (per-prayer) reminder");
+        check(readSource("app/java/com/leo/salah/AthanOverlayService.java").contains("effectivePreMin(prayerIdx)"),
+                "(n) overlay 'begins in X minutes' uses the effective reminder");
+        System.out.println("  (n) per-prayer reminder: Prefs defaults/overrides + scheduler arms Fajr-10min only + Settings rows");
+
         // ================= FILED BUGS (current behaviour, asserted to document it) ============
         // B1/B2 were fixed in v2.7: their assertions below now assert the FIXED
         // behaviour (inverted on fix, per the note that used to be here).

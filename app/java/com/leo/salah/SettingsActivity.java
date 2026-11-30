@@ -451,7 +451,10 @@ public class SettingsActivity extends BaseActivity {
         choiceRow("Athan voice", Prefs.PRAYER_VOICE_OPTS,
                 () -> Prefs.prayerVoiceOpt(p.prayerVoice(prayer)),
                 v -> p.setPrayerVoice(prayer, Prefs.prayerVoiceStored(v)));
-        note("Same as global uses the main Athan voice selection.");
+        choiceRow("Remind before athan", Prefs.PRAYER_PREMIN_OPTS,
+                () -> Prefs.preMinOpt(p.preMin(prayer)),
+                v -> { p.setPreMin(prayer, Prefs.preMinStored(v)); reschedule(); });
+        note("Same as global uses the main Athan voice selection and the global reminder.");
         actionRow("Back to Athan & alerts", v -> returnFromDetails());
     }
 
@@ -505,7 +508,8 @@ public class SettingsActivity extends BaseActivity {
         for (int i = 0; i < 5; i++) {
             final int prayer = i;
             String status = Lang.t(p.athanOn(i) ? "On" : "Off") + " · "
-                    + Lang.t(Prefs.PRAYER_VOICE_OPTS[Prefs.prayerVoiceOpt(p.prayerVoice(i))]);
+                    + Lang.t(Prefs.PRAYER_VOICE_OPTS[Prefs.prayerVoiceOpt(p.prayerVoice(i))]) + " · "
+                    + Lang.t(Prefs.PRAYER_PREMIN_OPTS[Prefs.preMinOpt(p.preMin(i))]);
             navRow(Lang.prayer(PrayerCalc.TIME_IDX[i]), status,
                     v -> openDetails(prayer, false));
         }

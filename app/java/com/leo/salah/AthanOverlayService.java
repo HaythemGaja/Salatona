@@ -235,7 +235,7 @@ public class AthanOverlayService extends Service {
                 java.util.Calendar.getInstance().get(java.util.Calendar.MONTH) + 1,
                 java.util.Calendar.getInstance().get(java.util.Calendar.DAY_OF_MONTH));
         String when = PrayerCalc.formatTime(this, t[PrayerCalc.TIME_IDX[prayerIdx]]);
-        sub.setText(Lang.t(pre ? ("begins in " + new Prefs(this).preMin() + " minutes · " + when)
+        sub.setText(Lang.t(pre ? ("begins in " + new Prefs(this).effectivePreMin(prayerIdx) + " minutes · " + when)
                         : (when + " · " + PrayerCalc.hijriDate(this))));
         sub.setTextSize(20);
         sub.setTextColor(0xFFB0BEC5);

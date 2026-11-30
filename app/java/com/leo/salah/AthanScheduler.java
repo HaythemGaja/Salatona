@@ -52,7 +52,7 @@ public class AthanScheduler {
                 setExact(am, at, pending(ctx, dayOffset * 20 + i * 2, i, false, at),
                         true, ctx);
             }
-            int pre = p.preMin();
+            int pre = p.effectivePreMin(i);
             if (pre > 0 && at - pre * 60_000L > now + 30_000) {
                 setExact(am, at - pre * 60_000L,
                         pending(ctx, dayOffset * 20 + i * 2 + 1, i, true,

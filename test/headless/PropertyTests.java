@@ -927,6 +927,32 @@ public class PropertyTests {
                 "(n) overlay 'begins in X minutes' uses the effective reminder");
         System.out.println("  (n) per-prayer reminder: Prefs defaults/overrides + scheduler arms Fajr-10min only + Settings rows");
 
+        // ================= (o) v2.8: language section says what it does =================
+        // The old labels fought: "Rotate language" flipped the dashboard
+        // regardless of the Language choice, "Follow language" (numbers) and
+        // "Follow TV" (clock) used the same word for different things.
+        // The new labels name the interaction, and one note explains it.
+        {
+            p.setLanguage(1); p.setDigits(0); Lang.init(c);
+            check(Lang.t("Alternate languages").equals("تبديل اللغات"), "(o) 'Alternate languages' translates to Arabic");
+            check(Lang.t("Follow the language on screen").equals("حسب اللغة على الشاشة"), "(o) 'Follow the language on screen' translates to Arabic");
+            check(Lang.t("Follow TV clock").equals("حسب ساعة التلفاز"), "(o) 'Follow TV clock' translates to Arabic");
+            p.setLanguage(0); Lang.init(c);
+        }
+        check(settingsSrc.contains("choiceRow(\"Alternate languages\""),
+                "(o) language section uses 'Alternate languages'");
+        check(!settingsSrc.contains("\"Rotate language\""),
+                "(o) old 'Rotate language' label is gone");
+        check(!settingsSrc.contains("\"Follow language\""),
+                "(o) old ambiguous 'Follow language' option is gone");
+        check(settingsSrc.contains("\"Follow TV clock\""),
+                "(o) clock row says 'Follow TV clock', distinct from Language's 'Follow TV'");
+        check(settingsSrc.contains("starting from the Language above"),
+                "(o) the note explains that alternation starts from the Language choice");
+        check(readSource("app/java/com/leo/salah/Lang.java").contains("put(\"Alternate languages\""),
+                "(o) dictionary has the new 'Alternate languages' entry");
+        System.out.println("  (o) language section: renamed labels translate + old labels gone + interaction note");
+
         // ================= FILED BUGS (current behaviour, asserted to document it) ============
         // B1/B2 were fixed in v2.7: their assertions below now assert the FIXED
         // behaviour (inverted on fix, per the note that used to be here).

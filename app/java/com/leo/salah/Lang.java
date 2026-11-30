@@ -469,7 +469,7 @@ public final class Lang {
         put("TV faces", "اتجاه التلفاز");
         put("Quran radio", "إذاعة القرآن");
         put("Language", "اللغة");
-        put("Rotate language", "تدوير اللغة");
+        put("Alternate languages", "تبديل اللغات");
         put("15 sec", "١٥ ثانية");
         put("30 sec", "٣٠ ثانية");
         put("1 min", "دقيقة واحدة");
@@ -499,11 +499,12 @@ public final class Lang {
         put("West", "الغرب");
         put("North-West", "الشمال الغربي");
         put("Follow TV", "حسب التلفاز");
+        put("Follow TV clock", "حسب ساعة التلفاز");
         put("12-hour", "١٢ ساعة");
         put("24-hour", "٢٤ ساعة");
         put("Arabic-Indic", "أرقام عربية");
         put("Western", "أرقام غربية");
-        put("Follow language", "حسب اللغة");
+        put("Follow the language on screen", "حسب اللغة على الشاشة");
         put("Arabic", "العربية");
         put("Shafi'i · Maliki · Hanbali", "الشافعي · المالكي · الحنبلي");
         put("Hanafi", "الحنفي");

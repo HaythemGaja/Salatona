@@ -585,14 +585,13 @@ public class SettingsActivity extends BaseActivity {
         sub("LANGUAGE & NUMBERS");
         choiceRow("Language", new String[]{"Follow TV", "العربية", "English"},
                 p::language, v -> { p.setLanguage(v); recreate(); });
-        choiceRow("Numbers", new String[]{"Follow language", "Arabic-Indic", "Western"},
+        choiceRow("Numbers", new String[]{"Follow the language on screen", "Arabic-Indic", "Western"},
                 p::digits, v -> { p.setDigits(v); recreate(); });
-        choiceRow("Clock format", new String[]{"Follow TV", "12-hour", "24-hour"},
+        choiceRow("Clock format", new String[]{"Follow TV clock", "12-hour", "24-hour"},
                 p::clockMode, v -> { p.setClockMode(v); recreate(); });
-        choiceRow("Rotate language", new String[]{"Off", "15 sec", "30 sec", "1 min"},
+        choiceRow("Alternate languages", new String[]{"Off", "15 sec", "30 sec", "1 min"},
                 p::rotateLangOpt, v -> p.setRotateLangOpt(v));
-        note("Main screen and screen saver switch between Arabic and English.");
-        note("Language changes immediately. Your place in settings is preserved.");
+        note("Language is the starting language. When Alternate languages is on, the main screen and screen saver switch between Arabic and English every few seconds, starting from the Language above — and Numbers set to Follow the language on screen switch too. Turn it Off to stay in one language.");
     }
 
     private void buildRamadan() {

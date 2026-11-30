@@ -180,6 +180,35 @@ public class Prefs {
         return opt == 0 ? -1 : (opt >= 5 ? opt : opt - 1);
     }
 
+    // ---- per-prayer pre-reminder minutes ----
+    // stored: -1 = same as global, 0 = off, else minutes before the athan.
+    // The global "Remind before athan" is the default every prayer follows
+    // until its own row says otherwise.
+    public static final String[] PRAYER_PREMIN_OPTS = {
+            "🌐 Same as global",
+            "Off", "5 min before", "10 min before", "15 min before", "30 min before" };
+    private static final int[] PREMIN_VALUES = { -1, 0, 5, 10, 15, 30 };
+    public int preMin(int prayerIdx) { return s.getInt("premin_" + prayerIdx, -1); }
+    public void setPreMin(int prayerIdx, int m) {
+        s.edit().putInt("premin_" + prayerIdx, m).apply();
+    }
+    public int effectivePreMin(int prayerIdx) {
+        int m = preMin(prayerIdx);
+        return m < 0 ? preMin() : m;
+    }
+    /** cycle-row option index (0..5) for a prayer; -1 stored = 0 (global). */
+    public static int preMinOpt(int stored) {
+        for (int i = 0; i < PREMIN_VALUES.length; i++)
+            if (PREMIN_VALUES[i] == stored) return i;
+        return 0;
+    }
+    /** stored value for a cycle-row option index (0..5). */
+    public static int preMinStored(int opt) {
+        if (opt < 0) opt = 0;
+        if (opt >= PREMIN_VALUES.length) opt = PREMIN_VALUES.length - 1;
+        return PREMIN_VALUES[opt];
+    }
+
     // ---- ramadan reminders ----
     /** Extra screensaver information is opt-in; the original card stays the default. */
     public boolean expandedRamadan() { return s.getBoolean("expanded_ramadan", false); }

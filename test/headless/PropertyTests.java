@@ -13,7 +13,7 @@ import java.time.temporal.ChronoUnit;
 import java.util.*;
 
 /**
- * Property tests for Salatona — one per bug ever fixed (sections a–k),
+ * Property tests for Salatona — one per bug ever fixed (sections a–q),
  * plus the batch-2 Lang.t memo, plus the task-4 invariants that are
  * headless-testable. Randomised inputs; each property states its domain.
  *
@@ -260,26 +260,83 @@ public class PropertyTests {
         p.setHijriOffset(0);
         System.out.println("  (e) event cycling: rotationIndex fuzz + upcoming() over offsets -2..2");
 
-        // ================= (f) wind bounded by wind speed =================
+        // ================= (f) wind: one linear scale, strictly monotone =================
+        // v2.8 revision (Haythem's correction of the v2.8 deadbands): a single
+        // shared factor windFactor = speed/100 over 0..100 km/h drives every
+        // element — no flat zones, so 3 km/h is strictly slower than 6, 6 than
+        // 8, 9, 10, 11, 20, 40, 100. 0 km/h is still; 6 km/h stays slow
+        // (cloud drift 0.15 px/frame, ~1 px/s); 100 km/h is capped.
+        // Sway *frequency* is the one deliberate exception: sqrt of the
+        // factor (see WindMath) — still strictly increasing, but the rhythm
+        // stays alive in a breeze instead of freezing to a ~55 s period.
         for (int i = 0; i < 5000; i++) {
             float speed = RND.nextFloat() * 200; // 0..200 km/h
             if (RND.nextInt(10) == 0) speed = -RND.nextFloat() * 50; // negative (bad sensor)
             if (RND.nextInt(20) == 0) speed = 1000 + RND.nextFloat() * 9000; // storm extreme
+            float f = WindMath.windFactor(speed);
+            check(f >= 0f && f <= 1f, "(f) windFactor in [0,1]: " + speed + " -> " + f);
+            check(Math.abs(f - Math.max(0f, Math.min(1f, speed / 100f))) < 1e-6,
+                    "(f) windFactor is exactly speed/100 clamped: " + speed + " -> " + f);
             float drift = WindMath.cloudDriftPxPerFrame(speed);
-            check(drift >= 0.15f && drift <= 2.5f, "(f) cloud drift bounded [0.15,2.5]: " + speed + " -> " + drift);
+            check(drift >= 0f && drift <= 2.5f, "(f) cloud drift bounded [0,2.5]: " + speed + " -> " + drift);
+            check(Math.abs(drift - 2.5f * f) < 1e-6,
+                    "(f) drift is exactly 2.5*factor: " + speed + " -> " + drift);
             float streak = WindMath.windStreakPxPerFrame(speed);
-            check(Math.abs(streak - (6f + Math.max(0f, speed) * 0.45f)) < 1e-4,
-                    "(f) streak is exactly the linear-in-speed formula: " + speed + " -> " + streak);
+            check(Math.abs(streak - 20f * f) < 1e-6,
+                    "(f) streak is exactly 20*factor: " + speed + " -> " + streak);
+            float fog = WindMath.fogDriftPxPerFrame(speed);
+            check(Math.abs(fog - 0.5f * drift) < 1e-6,
+                    "(f) fog drift is half the cloud drift: " + speed + " -> " + fog);
             float lean = WindMath.leanAmount(speed);
             check(lean >= 0f && lean <= 1f, "(f) leanAmount in [0,1]: " + speed + " -> " + lean);
+            check(Math.abs(lean - f) < 1e-6, "(f) leanAmount is the factor: " + speed + " -> " + lean);
             float lx = WindMath.leanX(speed, RND.nextFloat() * 360f);
             check(lx >= -1f && lx <= 1f, "(f) leanX in [-1,1]: " + speed + " -> " + lx);
             float swayS = WindMath.swaySpeed(speed);
-            check(swayS >= 0.05f && swayS <= 0.27f + 1e-6, "(f) swaySpeed in [0.05,0.27]: " + speed + " -> " + swayS);
+            check(swayS >= 0f && swayS <= 0.27f + 1e-6, "(f) swaySpeed in [0,0.27]: " + speed + " -> " + swayS);
+            check(Math.abs(swayS - 0.27f * (float) Math.sqrt(f)) < 1e-6,
+                    "(f) swaySpeed is 0.27*sqrt(factor): " + speed + " -> " + swayS);
             float swayA = WindMath.swayAmp(speed);
             check(swayA >= 0f && swayA <= 0.67f + 1e-6, "(f) swayAmp in [0,0.67]: " + speed + " -> " + swayA);
+            check(Math.abs(swayA - lean * 0.67f) < 1e-6, "(f) swayAmp is lean*0.67: " + speed + " -> " + swayA);
+            // rain/snow drift with a fixed east wind (from 270 = blows east):
+            // strictly increasing in speed, 0 at calm, signed by direction.
+            float rain = WindMath.rainDriftPxPerFrame(speed, 270f, 20f);
+            check(Math.abs(rain - lean * 20f * 0.8f) < 1e-4,
+                    "(f) rain drift is leanX*fall*0.8: " + speed + " -> " + rain);
+            float snow = WindMath.snowDriftPxPerFrame(speed, 270f);
+            check(Math.abs(snow - 14f * lean) < 1e-6,
+                    "(f) snow drift is 14*leanX: " + speed + " -> " + snow);
+            check(Math.abs(WindMath.rainDriftPxPerFrame(speed, 0f, 20f)) < 1e-6,
+                    "(f) north wind: rain falls vertical: " + speed);
+            check(Math.abs(WindMath.snowDriftPxPerFrame(speed, 0f)) < 1e-6,
+                    "(f) north wind: snow falls vertical: " + speed);
         }
-        // monotonicity: more wind never means less drift/streak/lean/sway
+        // strict monotonicity on the speed ladder: every step must move
+        // strictly faster — 3 < 6 < 8 < 9 < 10 < 11 < 20 < 40 < 100.
+        {
+            float[] ladder = {3f, 6f, 8f, 9f, 10f, 11f, 20f, 40f, 100f};
+            for (int i = 1; i < ladder.length; i++) {
+                float lo = ladder[i - 1], hi = ladder[i];
+                check(WindMath.cloudDriftPxPerFrame(hi) > WindMath.cloudDriftPxPerFrame(lo),
+                        "(f) cloud drift strictly increases: " + lo + " -> " + hi);
+                check(WindMath.windStreakPxPerFrame(hi) > WindMath.windStreakPxPerFrame(lo),
+                        "(f) wind streaks strictly increase: " + lo + " -> " + hi);
+                check(WindMath.fogDriftPxPerFrame(hi) > WindMath.fogDriftPxPerFrame(lo),
+                        "(f) fog drift strictly increases: " + lo + " -> " + hi);
+                check(WindMath.leanAmount(hi) > WindMath.leanAmount(lo),
+                        "(f) lean strictly increases: " + lo + " -> " + hi);
+                check(WindMath.swayAmp(hi) > WindMath.swayAmp(lo),
+                        "(f) sway amplitude strictly increases: " + lo + " -> " + hi);
+                check(WindMath.swaySpeed(hi) > WindMath.swaySpeed(lo),
+                        "(f) sway speed strictly increases: " + lo + " -> " + hi);
+                check(WindMath.rainDriftPxPerFrame(hi, 270f, 20f) > WindMath.rainDriftPxPerFrame(lo, 270f, 20f),
+                        "(f) rain drift strictly increases: " + lo + " -> " + hi);
+                check(WindMath.snowDriftPxPerFrame(hi, 270f) > WindMath.snowDriftPxPerFrame(lo, 270f),
+                        "(f) snow drift strictly increases: " + lo + " -> " + hi);
+            }
+        }
+        // monotonicity sweep: more wind never means less movement
         float prevD = -1, prevS = -1, prevL = -1;
         for (float speed = 0; speed <= 200; speed += 0.5f) {
             float d = WindMath.cloudDriftPxPerFrame(speed);
@@ -288,9 +345,90 @@ public class PropertyTests {
             check(d >= prevD && s >= prevS && l >= prevL, "(f) wind outputs monotone in speed");
             prevD = d; prevS = s; prevL = l;
         }
-        check(WindMath.cloudDriftPxPerFrame(0) == 0.15f, "(f) calm drift is the 0.15 floor");
+        // calm is still; 6 km/h is slow in absolute terms; 100 km/h is capped
+        check(WindMath.windFactor(0) == 0f, "(f) calm factor is 0");
+        check(WindMath.cloudDriftPxPerFrame(0) == 0f, "(f) calm clouds are still");
+        check(WindMath.windStreakPxPerFrame(0) == 0f, "(f) calm streaks are still");
+        check(WindMath.leanAmount(0) == 0f, "(f) calm lean is 0");
+        check(WindMath.swayAmp(0) == 0f, "(f) calm sway amplitude is 0");
+        check(WindMath.swaySpeed(0) == 0f, "(f) calm sway speed is 0");
+        check(WindMath.rainDriftPxPerFrame(0, 270f, 20f) == 0f, "(f) calm rain falls vertical");
+        check(WindMath.snowDriftPxPerFrame(0, 270f) == 0f, "(f) calm snow falls vertical");
+        check(Math.abs(WindMath.cloudDriftPxPerFrame(6) - 0.15f) < 1e-6, "(f) 6 km/h drift 0.15 px/frame (~1 px/s)");
+        check(WindMath.cloudDriftPxPerFrame(6) < 0.2f, "(f) 6 km/h drift under 0.2 px/frame");
+        check(Math.abs(WindMath.windStreakPxPerFrame(6) - 1.2f) < 1e-6, "(f) 6 km/h streaks 1.2 px/frame");
+        check(Math.abs(WindMath.leanAmount(6) - 0.06f) < 1e-6, "(f) 6 km/h lean 0.06");
+        check(Math.abs(WindMath.swayAmp(6) - 0.0402f) < 1e-4, "(f) 6 km/h sway amp 0.04");
+        check(WindMath.swaySpeed(6) > 0.05f && WindMath.swaySpeed(6) < 0.08f,
+                "(f) 6 km/h sway period ~13 s (sqrt curve): " + WindMath.swaySpeed(6));
         check(WindMath.cloudDriftPxPerFrame(10) < 1.0f, "(f) 10 km/h drift under 1 px/frame");
-        System.out.println("  (f) wind bounds: 5000 random speeds + monotone sweep 0..200 km/h");
+        check(Math.abs(WindMath.cloudDriftPxPerFrame(20) - 0.5f) < 1e-6, "(f) 20 km/h drift 0.5 px/frame");
+        check(Math.abs(WindMath.windStreakPxPerFrame(20) - 4f) < 1e-6, "(f) 20 km/h streaks 4 px/frame");
+        check(Math.abs(WindMath.leanAmount(20) - 0.2f) < 1e-6, "(f) 20 km/h lean 0.2");
+        check(Math.abs(WindMath.swayAmp(20) - 0.134f) < 1e-4, "(f) 20 km/h sway amp 0.134");
+        check(Math.abs(WindMath.cloudDriftPxPerFrame(40) - 1.0f) < 1e-6, "(f) 40 km/h drift 1.0 px/frame");
+        check(Math.abs(WindMath.windStreakPxPerFrame(40) - 8f) < 1e-6, "(f) 40 km/h streaks 8 px/frame");
+        check(Math.abs(WindMath.leanAmount(40) - 0.4f) < 1e-6, "(f) 40 km/h lean 0.4");
+        check(Math.abs(WindMath.swayAmp(40) - 0.268f) < 1e-4, "(f) 40 km/h sway amp 0.268");
+        check(Math.abs(WindMath.swaySpeed(40) - 0.27f * (float) Math.sqrt(0.4f)) < 1e-6,
+                "(f) 40 km/h sway speed is 0.27*sqrt(0.4)");
+        check(WindMath.cloudDriftPxPerFrame(100) == 2.5f, "(f) 100 km/h drift caps at 2.5 px/frame");
+        check(WindMath.windStreakPxPerFrame(100) == 20f, "(f) 100 km/h streaks cap at 20 px/frame");
+        check(WindMath.leanAmount(100) == 1f, "(f) 100 km/h lean is full");
+        check(WindMath.swayAmp(100) == 0.67f, "(f) 100 km/h sway amp is full 0.67");
+        check(WindMath.swaySpeed(100) == 0.27f, "(f) 100 km/h sway is the ~3.3 s storm");
+        check(WindMath.cloudDriftPxPerFrame(200) == 2.5f, "(f) 200 km/h drift still caps at 2.5");
+        check(WindMath.windFactor(-5f) == 0f, "(f) negative speed clamps to 0");
+        // fog offset (review N1/N2): accumulated, not frame*drift — a wind
+        // change moves the band by one frame's new drift, never a teleport;
+        // the step is NaN-safe at zero width.
+        for (int i = 0; i < 1000; i++) {
+            float width = 100f + RND.nextFloat() * 3820f; // 100..3920 px
+            float period = Math.max(1f, width * 0.2f);
+            float d1 = WindMath.fogDriftPxPerFrame(RND.nextFloat() * 100f);
+            float d2 = WindMath.fogDriftPxPerFrame(RND.nextFloat() * 100f);
+            float off = RND.nextFloat() * period;
+            for (int f = 0; f < 200; f++) off = WindMath.advanceFogOffset(off, d1, width);
+            float before = off;
+            off = WindMath.advanceFogOffset(off, d2, width);
+            // the step across the wind change is exactly one frame of the
+            // NEW drift (mod the wrap) — the old frame*drift formula would
+            // have jumped by ~frame*(d2-d1) instead.
+            float step = off - before;
+            if (step < 0f) step += period;
+            check(Math.abs(step - d2) < 1e-3,
+                    "(f) fog step across wind change is one frame of new drift: " + before + " -> " + off + " (d2 " + d2 + ")");
+            check(off >= 0f && off < period && Float.isFinite(off),
+                    "(f) fog offset stays finite in [0, period): " + off + " / " + period);
+        }
+        // long crawl at storm drift never escapes the wrap, even across a resize
+        {
+            float off = 0f;
+            for (int f = 0; f < 10000; f++) off = WindMath.advanceFogOffset(off, 1.25f, 1920f);
+            check(off >= 0f && off < 384f, "(f) fog offset wraps over 10000 storm frames: " + off);
+            off = WindMath.advanceFogOffset(off, 1.25f, 3840f); // screen grew: still in range
+            check(off >= 0f && off < 768f, "(f) fog offset survives a resize: " + off);
+        }
+        // N2: zero / negative width can never produce NaN; a non-finite
+        // drift leaves the offset untouched instead of poisoning it.
+        check(Float.isFinite(WindMath.advanceFogOffset(0f, 0.5f, 0f)),
+                "(f) fog offset at zero width is finite");
+        check(WindMath.advanceFogOffset(0f, 0.5f, 0f) == 0.5f,
+                "(f) fog offset at zero width advances by the drift (period floored at 1)");
+        check(Float.isFinite(WindMath.advanceFogOffset(10f, 0.5f, -100f)),
+                "(f) fog offset at negative width is finite");
+        check(WindMath.advanceFogOffset(10f, Float.NaN, 1920f) == 10f,
+                "(f) NaN drift leaves the fog offset untouched");
+        check(Float.isFinite(WindMath.advanceFogOffset(Float.NaN, 0.5f, 1920f)),
+                "(f) NaN offset resets to a finite value");
+        // the view really uses the helper (source assertion): no absolute
+        // frame*drift recomputation left in drawFog.
+        String skySrcFog = readSource("app/java/com/leo/salah/SkyView.java");
+        check(skySrcFog.contains("advanceFogOffset(fogOffset, drift, w)"),
+                "(f) SkyView.drawFog advances the accumulated fog offset");
+        check(!skySrcFog.contains("frame * drift"),
+                "(f) no frame*drift recomputation left in SkyView");
+        System.out.println("  (f) wind: one linear scale — 5000 random speeds + strict ladder 3..100 + sweep + 0/6/20/40/100 pins");
 
         // ================= (g) gear pinned LEFT in both moods =================
         String mainSrc = readSource("app/java/com/leo/salah/MainActivity.java");
@@ -783,6 +921,276 @@ public class PropertyTests {
             }
         }
         System.out.println("  (w) weather follows the city: request URL + cache invalidation on city change");
+
+        // ================= (m) v2.8: dismissing the athan notification must NOT stop the athan =================
+        // (m1) the contract, as a truth table over all 32 input combinations:
+        // the notification is kept after the athan only when the athan itself
+        // played to the end, it was not a pre-reminder, it was not a gentle
+        // reminder, it was not dismissed, and the keep setting is on.
+        check(!AthanNotifPolicy.dismissStopsAthan(), "(m) dismissing the athan notification never stops the athan");
+        check(AthanNotifPolicy.foregroundNotifOngoing(), "(m) the foreground athan notification is ongoing (not swipeable)");
+        for (int mask = 0; mask < 32; mask++) {
+            boolean audio = (mask & 1) != 0, pre = (mask & 2) != 0, kindNull = (mask & 4) != 0,
+                    dismissed = (mask & 8) != 0, keep = (mask & 16) != 0;
+            boolean expect = audio && !pre && kindNull && !dismissed && keep;
+            check(AthanNotifPolicy.keepNotifAfterAthan(audio, pre, kindNull ? null : "gentle",
+                    dismissed, keep) == expect,
+                    "(m) keepNotif truth table mask=" + mask + " audio=" + audio + " pre=" + pre
+                    + " kindNull=" + kindNull + " dismissed=" + dismissed + " keep=" + keep);
+        }
+        // (m2) the new strings exist in the dictionary (Arabic mode on)
+        p.setLanguage(1); p.setDigits(0); Lang.init(c);
+        check(Lang.t("Stop athan").equals("إيقاف الأذان"), "(m) 'Stop athan' translates to Arabic");
+        check(Lang.t("No media to pause — stop it in the player app").equals("لا توجد وسائط لإيقافها — أوقفها من تطبيق المشغّل"),
+                "(m) 'No media to pause' toast translates to Arabic");
+        check(Lang.t("Tap Stop athan to stop").equals("اضغط «إيقاف الأذان» للإيقاف"),
+                "(m) foreground notification text points at the Stop action, in Arabic");
+        p.setLanguage(0); Lang.init(c);
+        // (m3) source assertions: the service builds the foreground
+        // notification ongoing with an explicit "Stop athan" action, and the
+        // Dismiss action exists only in the kept-notification branch.
+        String overlaySrc = readSource("app/java/com/leo/salah/AthanOverlayService.java");
+        check(overlaySrc.contains("setOngoing(true)"), "(m) foreground athan notification is setOngoing(true)");
+        check(overlaySrc.contains("Lang.t(\"Stop athan\")"), "(m) foreground notification has a 'Stop athan' action");
+        check(overlaySrc.contains("buildMediaNotif(this, title, text, true)"), "(m) buildNotif builds the foreground kind");
+        check(overlaySrc.contains("buildMediaNotif(this,") && overlaySrc.contains(", false)"),
+                "(m) finishAll rebuilds the kept notification as the plain kind");
+        int dismissRefs = 0, dIdx = 0;
+        while ((dIdx = overlaySrc.indexOf("ACTION_DISMISS", dIdx)) >= 0) { dismissRefs++; dIdx++; }
+        check(dismissRefs == 1, "(m) ACTION_DISMISS appears exactly once in the service (kept branch only), found " + dismissRefs);
+        check(overlaySrc.contains("AthanNotifPolicy.keepNotifAfterAthan("),
+                "(m) finishAll decides the kept notification through AthanNotifPolicy");
+        check(overlaySrc.contains("Lang.t(\"No media to pause — stop it in the player app\")"),
+                "(m) overlay button says so when nothing is pausable");
+        check(overlaySrc.contains("Lang.t(pre ? \"Prayer begins shortly\" : \"Tap Stop athan to stop\")"),
+                "(m) foreground notification text points at the Stop action, not the removed Dismiss");
+        check(!overlaySrc.contains("Tap Dismiss on screen to stop"),
+                "(m) old 'Tap Dismiss on screen to stop' text is gone");
+        int fgResets = 0, fIdx = 0;
+        while ((fIdx = overlaySrc.indexOf("foregroundNotif = false;", fIdx)) >= 0) { fgResets++; fIdx++; }
+        check(fgResets == 2, "(m) foregroundNotif reset in both finishAll and onDestroy, found " + fgResets);
+        String receiverSrc = readSource("app/java/com/leo/salah/AthanNotifReceiver.java");
+        check(receiverSrc.contains("AthanOverlayService.hasAutoPaused()"),
+                "(m) receiver toast is suppressed when the athan already auto-paused media");
+        check(receiverSrc.contains("Lang.t(\"No media to pause — stop it in the player app\")"),
+                "(m) receiver says so when nothing is pausable");
+        System.out.println("  (m) dismiss-vs-stop: 32-combo truth table + ongoing/Stop-action source assertions + new strings");
+
+        // ================= (n) v2.8: per-prayer pre-reminder minutes =================
+        // (n1) Prefs: default follows global; per-prayer override wins; 0
+        // turns it off for that prayer even when the global is on; -1
+        // follows the global again.
+        {
+            Context ctxN = new Context();
+            Prefs pn = new Prefs(ctxN);
+            pn.setPreMin(0);
+            for (int i = 0; i < 5; i++) {
+                check(pn.preMin(i) == -1, "(n) per-prayer reminder defaults to follow-global");
+                check(pn.effectivePreMin(i) == 0, "(n) effective reminder defaults to the global 0");
+            }
+            pn.setPreMin(10);
+            for (int i = 0; i < 5; i++) check(pn.effectivePreMin(i) == 10, "(n) global 10 applies to every prayer by default");
+            pn.setPreMin(0, 5);
+            check(pn.effectivePreMin(0) == 5, "(n) Fajr override 5 wins over global 10");
+            check(pn.effectivePreMin(1) == 10, "(n) Dhuhr still follows the global 10");
+            pn.setPreMin(1, 0);
+            check(pn.effectivePreMin(1) == 0, "(n) Dhuhr 0 turns the reminder off despite global 10");
+            pn.setPreMin(0, -1);
+            check(pn.effectivePreMin(0) == 10, "(n) Fajr -1 follows the global again");
+            // option index round-trip for every stored value
+            for (int stored : new int[]{-1, 0, 5, 10, 15, 30})
+                check(Prefs.preMinStored(Prefs.preMinOpt(stored)) == stored, "(n) preMin opt round-trip for " + stored);
+            check(Prefs.preMinStored(99) == 30, "(n) preMinStored clamps out-of-range to 30");
+            check(Prefs.preMinOpt(7) == 0, "(n) preMinOpt of an unknown stored value falls back to global");
+        }
+        // (n2) scheduler: a per-prayer 10-min Fajr reminder arms a pre-alarm
+        // at Fajr minus 10 min while the global is 0 — and no other prayer
+        // gets one.
+        {
+            p.setPreMin(0);
+            for (int i = 0; i < 5; i++) p.setPreMin(i, -1);
+            p.setPreMin(0, 10);
+            Context.testAlarmManager = new AlarmManager();
+            AlarmManager.armedTimes.clear(); AlarmManager.armedIntents.clear();
+            AthanScheduler.scheduleAll(c);
+            Calendar today = Calendar.getInstance();
+            Calendar tomorrow = Calendar.getInstance();
+            tomorrow.add(Calendar.DAY_OF_MONTH, 1);
+            long[] fajr = new long[2];
+            Calendar[] days = {today, tomorrow};
+            for (int d = 0; d < 2; d++) {
+                double[] t = PrayerCalc.timesFor(c, days[d].get(Calendar.YEAR),
+                        days[d].get(Calendar.MONTH) + 1, days[d].get(Calendar.DAY_OF_MONTH));
+                fajr[d] = PrayerCalc.toMillis(t[PrayerCalc.TIME_IDX[0]], days[d]);
+            }
+            int preCount = 0;
+            for (PendingIntent pi : AlarmManager.armedIntents) {
+                Intent in = pi.getIntent();
+                if (in.getBooleanExtra("pre", false)) {
+                    preCount++;
+                    check(in.getIntExtra("prayer", -1) == 0, "(n) the only pre-alarm is Fajr's");
+                    long when = in.getLongExtra("when", -1);
+                    check(when + 10 * 60_000L == fajr[0] || when + 10 * 60_000L == fajr[1],
+                            "(n) Fajr pre-alarm is exactly Fajr minus 10 min: when=" + when);
+                }
+            }
+            check(preCount >= 1 && preCount <= 2, "(n) Fajr pre-alarm armed for today remainder + tomorrow: " + preCount);
+            p.setPreMin(0, -1); // restore: follow global again
+        }
+        // (n3) the per-prayer row exists in Settings (source assertions —
+        // SettingsActivity needs the Android UI, so it is not headless-runnable)
+        String settingsSrc = readSource("app/java/com/leo/salah/SettingsActivity.java");
+        check(settingsSrc.contains("choiceRow(\"Remind before athan\", Prefs.PRAYER_PREMIN_OPTS"),
+                "(n) per-prayer detail page has a 'Remind before athan' row");
+        check(settingsSrc.contains("Prefs.preMinOpt(p.preMin(prayer))")
+                && settingsSrc.contains("Prefs.preMinStored(v)"),
+                "(n) per-prayer row reads/writes through the preMin opt helpers");
+        check(settingsSrc.contains("PRAYER_PREMIN_OPTS[Prefs.preMinOpt(p.preMin(i))]"),
+                "(n) per-prayer status line shows the reminder");
+        check(readSource("app/java/com/leo/salah/AthanScheduler.java").contains("p.effectivePreMin(i)"),
+                "(n) scheduler uses the effective (per-prayer) reminder");
+        check(readSource("app/java/com/leo/salah/AthanOverlayService.java").contains("effectivePreMin(prayerIdx)"),
+                "(n) overlay 'begins in X minutes' uses the effective reminder");
+        System.out.println("  (n) per-prayer reminder: Prefs defaults/overrides + scheduler arms Fajr-10min only + Settings rows");
+
+        // ================= (o) v2.8: language section says what it does =================
+        // The old labels fought: "Rotate language" flipped the dashboard
+        // regardless of the Language choice, "Follow language" (numbers) and
+        // "Follow TV" (clock) used the same word for different things.
+        // The new labels name the interaction, and one note explains it.
+        {
+            p.setLanguage(1); p.setDigits(0); Lang.init(c);
+            check(Lang.t("Alternate languages").equals("تبديل اللغات"), "(o) 'Alternate languages' translates to Arabic");
+            check(Lang.t("Follow the language on screen").equals("حسب اللغة على الشاشة"), "(o) 'Follow the language on screen' translates to Arabic");
+            check(Lang.t("Follow TV clock").equals("حسب ساعة التلفاز"), "(o) 'Follow TV clock' translates to Arabic");
+            check(Lang.t("Same as global uses the main Athan voice selection and the global reminder.").equals("«نفس الإعداد العام» يستخدم صوت الأذان الرئيسي والتذكير العام."),
+                    "(o) per-prayer 'Same as global' note translates to Arabic");
+            check(Lang.t("Language is the starting language. When Alternate languages is on, the main screen and screen saver switch between Arabic and English every few seconds, starting from the Language above — and Numbers set to Follow the language on screen switch too. Turn it Off to stay in one language.").startsWith("اللغة هي لغة البداية"),
+                    "(o) language interaction note translates to Arabic");
+            p.setLanguage(0); Lang.init(c);
+        }
+        check(settingsSrc.contains("choiceRow(\"Alternate languages\""),
+                "(o) language section uses 'Alternate languages'");
+        check(!settingsSrc.contains("\"Rotate language\""),
+                "(o) old 'Rotate language' label is gone");
+        check(!settingsSrc.contains("\"Follow language\""),
+                "(o) old ambiguous 'Follow language' option is gone");
+        check(settingsSrc.contains("\"Follow TV clock\""),
+                "(o) clock row says 'Follow TV clock', distinct from Language's 'Follow TV'");
+        check(settingsSrc.contains("starting from the Language above"),
+                "(o) the note explains that alternation starts from the Language choice");
+        check(readSource("app/java/com/leo/salah/Lang.java").contains("put(\"Alternate languages\""),
+                "(o) dictionary has the new 'Alternate languages' entry");
+        // review catch: every single-literal note() in Settings must have a
+        // dictionary entry, or it renders in English in Arabic mode. The
+        // two v2.8 notes were missing; two pre-existing ones were too.
+        {
+            String langDictSrc = readSource("app/java/com/leo/salah/Lang.java");
+            int noteCount = 0, nPos = 0;
+            while ((nPos = settingsSrc.indexOf("note(\"", nPos)) >= 0) {
+                int s = nPos + 6, e = s;
+                StringBuilder lit = new StringBuilder();
+                while (e < settingsSrc.length()) {
+                    char ch = settingsSrc.charAt(e);
+                    if (ch == '\\' && e + 1 < settingsSrc.length()) { lit.append(ch); lit.append(settingsSrc.charAt(e + 1)); e += 2; continue; }
+                    if (ch == '"') break;
+                    lit.append(ch); e++;
+                }
+                if (e < settingsSrc.length() && settingsSrc.charAt(e) == '"'
+                        && e + 1 < settingsSrc.length() && settingsSrc.charAt(e + 1) == ')') {
+                    noteCount++;
+                    check(langDictSrc.contains("put(\"" + lit.toString() + "\","),
+                            "(o) note has a dictionary entry: " + lit.toString().substring(0, Math.min(40, lit.length())));
+                }
+                nPos = e + 1;
+            }
+            check(noteCount == 9, "(o) single-literal note() calls counted: " + noteCount);
+        }
+        System.out.println("  (o) language section: renamed labels translate + old labels gone + interaction note");
+
+        // ================= (p) v2.8: Settings stays LTR in Arabic =================
+        // Source assertions — SettingsActivity needs the Android UI, so it
+        // is not headless-runnable. The dashboard must keep flipping: only
+        // Settings is forced LTR.
+        check(!settingsSrc.contains("Lang.rtl()"),
+                "(p) no Lang.rtl() left anywhere in SettingsActivity");
+        check(settingsSrc.contains("getWindow().getDecorView().setLayoutDirection(View.LAYOUT_DIRECTION_LTR)"),
+                "(p) Settings decor view is forced LTR in onCreate");
+        check(settingsSrc.contains("root.setLayoutDirection(View.LAYOUT_DIRECTION_LTR)"),
+                "(p) Settings root is forced LTR in onCreate");
+        check(settingsSrc.contains("int towardRail = KeyEvent.KEYCODE_DPAD_LEFT;"),
+                "(p) D-pad Left always goes back to the rail");
+        check(settingsSrc.contains("&& keyCode == KeyEvent.KEYCODE_DPAD_RIGHT)"),
+                "(p) D-pad Right always enters a category from the rail");
+        check(!settingsSrc.contains("‹"),
+                "(p) no left-pointing chevron left in Settings");
+        check(settingsSrc.contains("window.getDecorView().setLayoutDirection(View.LAYOUT_DIRECTION_LTR)"),
+                "(p) Settings dialogs are LTR too");
+        check(readSource("app/java/com/leo/salah/MainActivity.java").contains("Lang.rtl()"),
+                "(p) dashboard still flips with the language (Settings-only scope)");
+        check(readSource("app/java/com/leo/salah/DashboardView.java").contains("Lang.rtl()"),
+                "(p) DashboardView still flips with the language (Settings-only scope)");
+        // review catch: BaseActivity.onResume posts applyDirection, which
+        // would set the decor back to RTL in Arabic — onResume must
+        // re-assert LTR in a post queued after it.
+        {
+            int resumeAt = settingsSrc.indexOf("protected void onResume()");
+            int pauseAt = settingsSrc.indexOf("protected void onPause()", resumeAt);
+            String resumeBody = settingsSrc.substring(resumeAt, pauseAt);
+            check(resumeBody.contains("setLayoutDirection(View.LAYOUT_DIRECTION_LTR)"),
+                    "(p) onResume re-asserts LTR after BaseActivity's applyDirection post");
+            check(resumeBody.contains(".post(() ->"),
+                    "(p) the onResume re-assert is posted, so it runs after BaseActivity's");
+        }
+        System.out.println("  (p) Settings LTR: forced in onCreate + keys/chevrons/dialogs unconditional, dashboard untouched");
+
+        // ================= (q) v2.8: dashboard background steps every 2 hours =================
+        // The scene still follows the current prayer; only its brightness
+        // steps, every 2 h, through 3 variants on a 6 h cycle — never a
+        // different scene at the wrong time of day.
+        for (int h = 0; h < 24; h++) {
+            check(SkyScene.variantForHour(h) == (h / 2) % 3,
+                    "(q) variant for hour " + h + " is " + ((h / 2) % 3));
+            check(SkyScene.brightnessForHour(h) >= 0.88f && SkyScene.brightnessForHour(h) <= 1.12f,
+                    "(q) brightness for hour " + h + " stays in [0.88,1.12]");
+            if (h % 2 == 0) check(SkyScene.variantForHour(h) != SkyScene.variantForHour((h + 23) % 24),
+                    "(q) variant changes at the " + h + ":00 boundary");
+        }
+        check(SkyScene.variantForHour(0) == 0 && SkyScene.variantForHour(2) == 1
+                && SkyScene.variantForHour(4) == 2 && SkyScene.variantForHour(6) == 0,
+                "(q) variants cycle 0,1,2,0 over 0/2/4/6h");
+        check(SkyScene.variantForHour(24) == 0 && SkyScene.variantForHour(-2) == 2,
+                "(q) variant wraps past midnight and handles negative hours");
+        check(SkyScene.brightnessForVariant(0) == 1.0f, "(q) variant 0 is as painted");
+        check(SkyScene.brightnessForVariant(1) == 1.12f, "(q) variant 1 is a touch brighter");
+        check(SkyScene.brightnessForVariant(2) == 0.88f, "(q) variant 2 is a touch dimmer");
+        check(SkyScene.brightnessForVariant(3) == 1.0f && SkyScene.brightnessForVariant(-1) == 0.88f,
+                "(q) brightness is periodic in the variant");
+        int[] counts = new int[3];
+        for (int h = 0; h < 24; h++) counts[SkyScene.variantForHour(h)]++;
+        check(counts[0] == 8 && counts[1] == 8 && counts[2] == 8,
+                "(q) each variant covers exactly 8 hours a day");
+        // scaleColor: identity, halving, clamping, alpha preserved
+        check(SkyScene.scaleColor(0xFF804020, 1.0f) == 0xFF804020, "(q) scaleColor 1.0 is identity");
+        check(SkyScene.scaleColor(0xFF804020, 0.5f) == 0xFF402010, "(q) scaleColor 0.5 halves the channels");
+        check(SkyScene.scaleColor(0xFFC8C8C8, 1.12f) == 0xFFE0E0E0, "(q) scaleColor 1.12 brightens 200->224");
+        check(SkyScene.scaleColor(0xFFFAFAFA, 1.12f) == 0xFFFFFFFF, "(q) scaleColor clamps at 255");
+        check(SkyScene.scaleColor(0x80404040, 2.0f) == 0x80808080, "(q) scaleColor keeps alpha");
+        check(SkyScene.scaleColor(0xFF804020, 0f) == 0xFF000000, "(q) scaleColor 0 is black");
+        // wiring (source assertions — SkyView/DashboardView need the Android UI)
+        String skySrc = readSource("app/java/com/leo/salah/SkyView.java");
+        check(skySrc.contains("public void setBrightness(float f)"),
+                "(q) SkyView has setBrightness");
+        check(skySrc.contains("SkyScene.scaleColor(colors[i], brightness)"),
+                "(q) SkyView gradient scales its colours by the brightness");
+        String dashSrcQ = readSource("app/java/com/leo/salah/DashboardView.java");
+        check(dashSrcQ.contains("SkyScene.brightnessForHour("),
+                "(q) DashboardView computes the brightness from the hour");
+        for (String f : new String[]{"MainActivity.java", "AmbientActivity.java", "SalahDream.java"}) {
+            check(readSource("app/java/com/leo/salah/" + f).contains("sky.setBrightness(dashboard.skyBrightness())"),
+                    "(q) " + f + " passes the brightness to the sky each tick");
+        }
+        System.out.println("  (q) 2-hour sky variant: 24-hour sweep + scaleColor + ticker wiring");
 
         // ================= FILED BUGS (current behaviour, asserted to document it) ============
         // B1/B2 were fixed in v2.7: their assertions below now assert the FIXED

@@ -49,6 +49,7 @@ public class MainActivity extends BaseActivity {
             try {
                 if (sky != null && dashboard != null) {
                     sky.setPhase(dashboard.phasePrayer(), dashboard.phaseProgress());
+                    sky.setBrightness(dashboard.skyBrightness());
                     sky.setWeatherKind(dashboard.weatherKind());
                     sky.setWind(dashboard.windKmh(), dashboard.windDirDeg());
                 }

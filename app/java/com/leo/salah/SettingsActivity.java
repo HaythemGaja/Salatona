@@ -107,6 +107,14 @@ public class SettingsActivity extends BaseActivity {
                 0, ViewGroup.LayoutParams.MATCH_PARENT, 1f));
         setContentView(root);
 
+        // Settings always stays left-to-right, even in Arabic: the rail
+        // stays on the left, chevrons point right, D-pad Left goes back
+        // to the rail. (The dashboard and other screens still flip with
+        // the language.) Lang.localize only touches text and locale, so
+        // it cannot undo this.
+        getWindow().getDecorView().setLayoutDirection(View.LAYOUT_DIRECTION_LTR);
+        root.setLayoutDirection(View.LAYOUT_DIRECTION_LTR);
+
         rebuildContent();
         paintNavs();
         restoreFocus();
@@ -119,6 +127,12 @@ public class SettingsActivity extends BaseActivity {
         rebuildContent();
         paintNavs();
         restoreFocus();
+        // BaseActivity.onResume posts applyDirection, which would set the
+        // decor back to RTL in Arabic; this post queues after it and
+        // re-asserts the Settings LTR forcing. (The content root keeps
+        // its own explicit LTR from onCreate.)
+        getWindow().getDecorView().post(() ->
+                getWindow().getDecorView().setLayoutDirection(View.LAYOUT_DIRECTION_LTR));
     }
 
     @Override
@@ -168,7 +182,8 @@ public class SettingsActivity extends BaseActivity {
 
     @Override
     public boolean dispatchKeyEvent(KeyEvent event) {
-        int towardRail = Lang.rtl() ? KeyEvent.KEYCODE_DPAD_RIGHT : KeyEvent.KEYCODE_DPAD_LEFT;
+        // Settings is LTR always: D-pad Left goes back to the rail.
+        int towardRail = KeyEvent.KEYCODE_DPAD_LEFT;
         if (event.getAction() == KeyEvent.ACTION_DOWN && !onRail && event.getKeyCode() == towardRail) {
             onRail = true;
             navRows[category].requestFocus();
@@ -275,8 +290,7 @@ public class SettingsActivity extends BaseActivity {
         row.setOnClickListener(v -> openCategory(i));
         row.setOnKeyListener((v, keyCode, e) -> {
             if (e.getAction() == KeyEvent.ACTION_DOWN
-                    && keyCode == (Lang.rtl() ? KeyEvent.KEYCODE_DPAD_LEFT
-                            : KeyEvent.KEYCODE_DPAD_RIGHT)) {
+                    && keyCode == KeyEvent.KEYCODE_DPAD_RIGHT) {
                 openCategory(i);
                 return true;
             }
@@ -451,7 +465,10 @@ public class SettingsActivity extends BaseActivity {
         choiceRow("Athan voice", Prefs.PRAYER_VOICE_OPTS,
                 () -> Prefs.prayerVoiceOpt(p.prayerVoice(prayer)),
                 v -> p.setPrayerVoice(prayer, Prefs.prayerVoiceStored(v)));
-        note("Same as global uses the main Athan voice selection.");
+        choiceRow("Remind before athan", Prefs.PRAYER_PREMIN_OPTS,
+                () -> Prefs.preMinOpt(p.preMin(prayer)),
+                v -> { p.setPreMin(prayer, Prefs.preMinStored(v)); reschedule(); });
+        note("Same as global uses the main Athan voice selection and the global reminder.");
         actionRow("Back to Athan & alerts", v -> returnFromDetails());
     }
 
@@ -505,7 +522,8 @@ public class SettingsActivity extends BaseActivity {
         for (int i = 0; i < 5; i++) {
             final int prayer = i;
             String status = Lang.t(p.athanOn(i) ? "On" : "Off") + " · "
-                    + Lang.t(Prefs.PRAYER_VOICE_OPTS[Prefs.prayerVoiceOpt(p.prayerVoice(i))]);
+                    + Lang.t(Prefs.PRAYER_VOICE_OPTS[Prefs.prayerVoiceOpt(p.prayerVoice(i))]) + " · "
+                    + Lang.t(Prefs.PRAYER_PREMIN_OPTS[Prefs.preMinOpt(p.preMin(i))]);
             navRow(Lang.prayer(PrayerCalc.TIME_IDX[i]), status,
                     v -> openDetails(prayer, false));
         }
@@ -581,14 +599,13 @@ public class SettingsActivity extends BaseActivity {
         sub("LANGUAGE & NUMBERS");
         choiceRow("Language", new String[]{"Follow TV", "العربية", "English"},
                 p::language, v -> { p.setLanguage(v); recreate(); });
-        choiceRow("Numbers", new String[]{"Follow language", "Arabic-Indic", "Western"},
+        choiceRow("Numbers", new String[]{"Follow the language on screen", "Arabic-Indic", "Western"},
                 p::digits, v -> { p.setDigits(v); recreate(); });
-        choiceRow("Clock format", new String[]{"Follow TV", "12-hour", "24-hour"},
+        choiceRow("Clock format", new String[]{"Follow TV clock", "12-hour", "24-hour"},
                 p::clockMode, v -> { p.setClockMode(v); recreate(); });
-        choiceRow("Rotate language", new String[]{"Off", "15 sec", "30 sec", "1 min"},
+        choiceRow("Alternate languages", new String[]{"Off", "15 sec", "30 sec", "1 min"},
                 p::rotateLangOpt, v -> p.setRotateLangOpt(v));
-        note("Main screen and screen saver switch between Arabic and English.");
-        note("Language changes immediately. Your place in settings is preserved.");
+        note("Language is the starting language. When Alternate languages is on, the main screen and screen saver switch between Arabic and English every few seconds, starting from the Language above — and Numbers set to Follow the language on screen switch too. Turn it Off to stay in one language.");
     }
 
     private void buildRamadan() {
@@ -759,7 +776,7 @@ public class SettingsActivity extends BaseActivity {
         return t;
     }
 
-    /** Right-side value pill, gold, with ‹ › affordance for adjustable rows. */
+    /** Right-side value pill, gold, with › affordance for adjustable rows. */
     private TextView rowValue() {
         TextView v = Ui.label(this, "", 16, Ui.GOLD_BRIGHT);
         v.setGravity(Gravity.END);
@@ -776,7 +793,7 @@ public class SettingsActivity extends BaseActivity {
         TextView v = rowValue();
         v.setTextColor(Ui.DIM);
         v.setTextSize(14);
-        v.setText(Lang.t(value) + (Lang.rtl() ? "  ‹" : "  ›"));
+        v.setText(Lang.t(value) + "  ›");
         inner.addView(v);
         LinearLayout row = baseRow(lab, v);
         row.addView(inner);
@@ -790,7 +807,7 @@ public class SettingsActivity extends BaseActivity {
         inner.addView(lab);
         TextView v = rowValue();
         v.setTextColor(Ui.DIM);
-        v.setText(Lang.rtl() ? "‹" : "›");
+        v.setText("›");
         inner.addView(v);
         LinearLayout row = baseRow(lab, v);
         row.addView(inner);
@@ -811,7 +828,7 @@ public class SettingsActivity extends BaseActivity {
         row.addView(inner);
         Runnable paint = () -> {
             int selected = Math.max(0, Math.min(options.length - 1, cur.getAsInt()));
-            value.setText(Lang.t(options[selected]) + (Lang.rtl() ? "  ‹" : "  ›"));
+            value.setText(Lang.t(options[selected]) + "  ›");
             row.setContentDescription(Lang.t(label) + ", " + Lang.t(options[selected]));
         };
         paint.run();
@@ -834,8 +851,7 @@ public class SettingsActivity extends BaseActivity {
         dialog.setOnShowListener(d -> {
             android.view.Window window = dialog.getWindow();
             if (window == null) return;
-            window.getDecorView().setLayoutDirection(
-                    Lang.rtl() ? View.LAYOUT_DIRECTION_RTL : View.LAYOUT_DIRECTION_LTR);
+            window.getDecorView().setLayoutDirection(View.LAYOUT_DIRECTION_LTR);
             window.setBackgroundDrawable(Ui.roundBg(Ui.CARD, Ui.dp(this, 24)));
             Lang.localize(window.getDecorView());
             if (dialog.getButton(android.content.DialogInterface.BUTTON_POSITIVE) != null)

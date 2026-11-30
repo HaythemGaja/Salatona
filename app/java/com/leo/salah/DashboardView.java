@@ -55,6 +55,18 @@ public class DashboardView extends LinearLayout {
     public float windKmh() { return windKmh; }
     public float windDirDeg() { return windDirDeg; }
 
+    /**
+     * Brightness factor for the current 2-hour sky variant (v2.8): the
+     * scene still follows the current prayer, but its brightness steps
+     * every 2 hours so the background changes more often than once a
+     * salah. Read by the MainActivity / AmbientActivity / SalahDream
+     * tickers alongside setPhase.
+     */
+    public float skyBrightness() {
+        return SkyScene.brightnessForHour(
+                Calendar.getInstance().get(Calendar.HOUR_OF_DAY));
+    }
+
     public DashboardView(Context c) {
         super(c);
         setOrientation(VERTICAL);

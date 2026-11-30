@@ -8,7 +8,56 @@ compass, tasbih counter, post-prayer duas, and a Ramadan Suhoor/Iftar card.
 - Package: `com.leo.salah` (upgrades existing installs in place)
 - Prayer times: on-device PrayTimes engine (no API key)
 - Weather: Open-Meteo hourly forecast (free, no API key)
-- Current source release: v2.7 (versionCode 36)
+- Current source release: v2.8 (versionCode 37)
+
+## What is new in 2.8
+
+Six fixes from the Mi Box:
+
+- **Dismissing the athan notification no longer stops the athan.** The
+  notification during the athan is now ongoing (not swipeable) with an
+  explicit "Stop athan" action instead of Dismiss — the old Dismiss
+  cancelled the foreground notification, which on this box stops the
+  foreground service and the athan with it. The notification kept after
+  the athan is still a plain dismissible one. Honest limit: IPTV
+  Smarters' amplayer exposes no MediaSession and ignores audio focus,
+  so Salatona cannot pause it — the Pause-media button now says so
+  ("No media to pause — stop it in the player app") instead of failing
+  silent, and the athan keeps playing while you stop IPTV yourself.
+- **A 6 km/h breeze is near-still — and every speed is different.**
+  Wind recalibrated to ONE linear scale (`windFactor` = speed/100 over
+  0..100 km/h, no deadbands): clouds, streaks, fog, tree/grass lean
+  and sway, rain slant and snow drift all scale with the same factor,
+  so 3 km/h is strictly slower than 6, 6 slower than 8, 9, 10, 11, …,
+  100 km/h. 0 km/h is still; 6 km/h stays slow (cloud drift 0.15
+  px/frame, ~1 px/s, ~30 min to cross the screen); 100 km/h caps at
+  2.5 px/frame (~18 px/s). Rain slants with the wind and snow blows
+  sideways (nearly horizontal in a blizzard). Sway *frequency* is the
+  one exception — sqrt of the factor, so the rhythm stays alive in a
+  breeze (~13 s period at 6 km/h) while the tiny amplitude keeps the
+  trees nearly still.
+- **Per-prayer pre-reminder minutes.** Athan on/off and voice were
+  already per-prayer; the reminder was global-only. Each prayer now
+  has its own "Remind before athan" row (Same as global / Off / 5/10/
+  15/30 min), the scheduler arms it per prayer, and the per-prayer
+  status line shows it.
+- **Language settings say what they do.** "Rotate language" is now
+  "Alternate languages", Numbers "Follow language" is "Follow the
+  language on screen", Clock "Follow TV" is "Follow TV clock"
+  (Language keeps "Follow TV"), and one note explains the interaction:
+  Language is the starting language, alternation switches from it,
+  and Numbers set to follow switch too.
+- **Settings stays left-to-right in Arabic.** The Settings screen no
+  longer flips to RTL: rail on the left, chevrons point right, D-pad
+  Left goes back to the rail. Scope is Settings only — the dashboard
+  still flips with the language.
+- **Dashboard background steps every 2 hours.** The scene still
+  follows the current prayer, but its brightness now steps every
+  2 hours through 3 variants (as painted / a touch brighter / a touch
+  dimmer), so the background changes more often than once a salah —
+  the Isha scene used to sit unchanged for ~12 h overnight. Never a
+  different scene at the wrong time of day.
+- Headless suite: 563,136 property checks (sections (m)–(q) new).
 
 ## What is new in 2.7
 

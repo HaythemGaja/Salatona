@@ -154,24 +154,30 @@ public class CoreRegressionTest {
         p.setPauseMediaDuringAthan(true);
         check(new Prefs(c).pauseMediaDuringAthan(), "Pause media during athan switches on");
         // v2.2: wind lean / sway mapping (Weather direction is FROM)
+        // v2.8 revision: ONE linear scale windFactor = speed/100 — no
+        // deadbands, so every speed step moves strictly faster; lean is
+        // full only at 100 km/h (storm force), sway frequency is the
+        // sqrt of the factor (see WindMath).
         check(WindMath.leanAmount(0) == 0f, "No lean when calm");
         check(WindMath.leanAmount(4) < 0.1f, "Barely any lean under 5 km/h");
-        check(WindMath.leanAmount(30) > 0.6f, "Strong lean at 30 km/h");
-        check(WindMath.leanAmount(60) == 1f, "Lean caps at full strength");
-        check(WindMath.leanX(30, 270) > 0.5f, "West wind blows east: lean right");
-        check(WindMath.leanX(30, 90) < -0.5f, "East wind blows west: lean left");
+        check(Math.abs(WindMath.leanAmount(30) - 0.3f) < 1e-6, "Lean is speed/100: 0.3 at 30 km/h");
+        check(WindMath.leanAmount(100) == 1f, "Lean caps at full strength at 100 km/h");
+        check(Math.abs(WindMath.leanX(30, 270) - 0.3f) < 1e-6, "West wind blows east: lean right, 0.3 at 30 km/h");
+        check(Math.abs(WindMath.leanX(30, 90) + 0.3f) < 1e-6, "East wind blows west: lean left");
         check(Math.abs(WindMath.leanX(30, 0)) < 0.01f, "North wind: no sideways lean");
         check(WindMath.leanX(30, -1) == 0f, "Unknown direction: no lean");
         check(WindMath.swayAmp(0) == 0f, "No sway when calm");
         check(WindMath.swayAmp(30) > WindMath.swayAmp(10), "Sway grows with wind");
         check(WindMath.swaySpeed(30) > WindMath.swaySpeed(10), "Sway speeds up with wind");
-        check(WindMath.swaySpeed(40) < 0.30f, "Sway stays slow even in a gale (~3 s period)");
-        check(WindMath.swaySpeed(0) < 0.06f, "Calm sway is near-still");
+        check(WindMath.swaySpeed(40) < 0.30f, "Sway stays slow even in a gale (~5 s period)");
+        check(WindMath.swaySpeed(0) == 0f, "Calm sway is still");
         // v2.6: cloud drift and wind streaks follow the real wind speed and
         // are far slower than the old fixed per-kind speeds (9 px/frame)
-        check(WindMath.cloudDriftPxPerFrame(0) < 0.2f, "Calm clouds barely drift");
-        check(WindMath.cloudDriftPxPerFrame(10) > 0.5f
-                && WindMath.cloudDriftPxPerFrame(10) < 1.0f, "10 km/h breeze drifts ~0.7 px/frame");
+        // v2.8 revision: linear scale — a 10 km/h breeze is 0.25 px/frame
+        // (speed/100 * 2.5), 0 at calm, 1.0 at 40 km/h, capped 2.5 at 100
+        check(WindMath.cloudDriftPxPerFrame(0) == 0f, "Calm clouds are still");
+        check(WindMath.cloudDriftPxPerFrame(10) > 0.2f
+                && WindMath.cloudDriftPxPerFrame(10) < 0.3f, "10 km/h breeze drifts ~0.25 px/frame");
         check(WindMath.cloudDriftPxPerFrame(40) < 2.5f, "Cloud drift caps below old fixed speeds");
         check(WindMath.cloudDriftPxPerFrame(40) > WindMath.cloudDriftPxPerFrame(10),
                 "Cloud drift grows with wind");

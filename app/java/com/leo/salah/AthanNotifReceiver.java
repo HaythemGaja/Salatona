@@ -50,10 +50,15 @@ public class AthanNotifReceiver extends BroadcastReceiver {
                 // Kept notification only (the service is gone): just cancel
                 // the plain notification. Never touches athan audio or
                 // scheduling, and never stops the service.
-                AthanOverlayService.requestNotifDismiss();
-                NotificationManager nm = (NotificationManager)
-                        ctx.getSystemService(Context.NOTIFICATION_SERVICE);
-                if (nm != null) nm.cancel(AthanOverlayService.NOTIF_ID);
+                // N1 guard: a stale Dismiss broadcast landing in the same
+                // instant a new athan starts must not cancel the live
+                // foreground notification.
+                if (!AthanOverlayService.isForegroundNotif()) {
+                    AthanOverlayService.requestNotifDismiss();
+                    NotificationManager nm = (NotificationManager)
+                            ctx.getSystemService(Context.NOTIFICATION_SERVICE);
+                    if (nm != null) nm.cancel(AthanOverlayService.NOTIF_ID);
+                }
             }
         } catch (Exception ignored) {}
     }

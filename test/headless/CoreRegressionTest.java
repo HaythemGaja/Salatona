@@ -169,9 +169,11 @@ public class CoreRegressionTest {
         check(WindMath.swaySpeed(0) < 0.06f, "Calm sway is near-still");
         // v2.6: cloud drift and wind streaks follow the real wind speed and
         // are far slower than the old fixed per-kind speeds (9 px/frame)
+        // v2.8: below 8 km/h the drift stays at the calm floor — a 10 km/h
+        // breeze is 0.15 + 2*0.057 = 0.264 px/frame, not the v2.6 ~0.7
         check(WindMath.cloudDriftPxPerFrame(0) < 0.2f, "Calm clouds barely drift");
-        check(WindMath.cloudDriftPxPerFrame(10) > 0.5f
-                && WindMath.cloudDriftPxPerFrame(10) < 1.0f, "10 km/h breeze drifts ~0.7 px/frame");
+        check(WindMath.cloudDriftPxPerFrame(10) > 0.2f
+                && WindMath.cloudDriftPxPerFrame(10) < 0.3f, "10 km/h breeze drifts ~0.26 px/frame");
         check(WindMath.cloudDriftPxPerFrame(40) < 2.5f, "Cloud drift caps below old fixed speeds");
         check(WindMath.cloudDriftPxPerFrame(40) > WindMath.cloudDriftPxPerFrame(10),
                 "Cloud drift grows with wind");

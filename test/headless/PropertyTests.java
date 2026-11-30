@@ -261,15 +261,20 @@ public class PropertyTests {
         System.out.println("  (e) event cycling: rotationIndex fuzz + upcoming() over offsets -2..2");
 
         // ================= (f) wind bounded by wind speed =================
+        // v2.8: a 6 km/h breeze is near-still — no lean, no sway, clouds at
+        // the calm-air floor. Deadbands: drift flat to 8 km/h, streaks flat
+        // to 6 km/h, lean/sway flat to 8 km/h.
         for (int i = 0; i < 5000; i++) {
             float speed = RND.nextFloat() * 200; // 0..200 km/h
             if (RND.nextInt(10) == 0) speed = -RND.nextFloat() * 50; // negative (bad sensor)
             if (RND.nextInt(20) == 0) speed = 1000 + RND.nextFloat() * 9000; // storm extreme
             float drift = WindMath.cloudDriftPxPerFrame(speed);
             check(drift >= 0.15f && drift <= 2.5f, "(f) cloud drift bounded [0.15,2.5]: " + speed + " -> " + drift);
+            check(Math.abs(drift - Math.min(2.5f, 0.15f + Math.max(0f, speed - 8f) * 0.057f)) < 1e-4,
+                    "(f) drift is exactly the deadband formula: " + speed + " -> " + drift);
             float streak = WindMath.windStreakPxPerFrame(speed);
-            check(Math.abs(streak - (6f + Math.max(0f, speed) * 0.45f)) < 1e-4,
-                    "(f) streak is exactly the linear-in-speed formula: " + speed + " -> " + streak);
+            check(Math.abs(streak - (3f + Math.max(0f, speed - 6f) * 0.5f)) < 1e-4,
+                    "(f) streak is exactly the deadband formula: " + speed + " -> " + streak);
             float lean = WindMath.leanAmount(speed);
             check(lean >= 0f && lean <= 1f, "(f) leanAmount in [0,1]: " + speed + " -> " + lean);
             float lx = WindMath.leanX(speed, RND.nextFloat() * 360f);
@@ -278,6 +283,7 @@ public class PropertyTests {
             check(swayS >= 0.05f && swayS <= 0.27f + 1e-6, "(f) swaySpeed in [0.05,0.27]: " + speed + " -> " + swayS);
             float swayA = WindMath.swayAmp(speed);
             check(swayA >= 0f && swayA <= 0.67f + 1e-6, "(f) swayAmp in [0,0.67]: " + speed + " -> " + swayA);
+            check(Math.abs(swayA - lean * 0.67f) < 1e-6, "(f) swayAmp is lean*0.67 (no base sway): " + speed + " -> " + swayA);
         }
         // monotonicity: more wind never means less drift/streak/lean/sway
         float prevD = -1, prevS = -1, prevL = -1;
@@ -290,7 +296,22 @@ public class PropertyTests {
         }
         check(WindMath.cloudDriftPxPerFrame(0) == 0.15f, "(f) calm drift is the 0.15 floor");
         check(WindMath.cloudDriftPxPerFrame(10) < 1.0f, "(f) 10 km/h drift under 1 px/frame");
-        System.out.println("  (f) wind bounds: 5000 random speeds + monotone sweep 0..200 km/h");
+        // v2.8 pins: 0/6/20/40 km/h — the 6 km/h breeze is near-still
+        check(WindMath.cloudDriftPxPerFrame(6) == 0.15f, "(f) 6 km/h drift is the calm floor 0.15");
+        check(WindMath.windStreakPxPerFrame(6) == 3f, "(f) 6 km/h streaks crawl at 3 px/frame");
+        check(WindMath.leanAmount(6) == 0f, "(f) 6 km/h lean is 0");
+        check(WindMath.swayAmp(6) == 0f, "(f) 6 km/h sway amplitude is 0");
+        check(WindMath.swaySpeed(6) == 0.05f, "(f) 6 km/h sway period is the calm ~17 s");
+        check(Math.abs(WindMath.cloudDriftPxPerFrame(20) - 0.834f) < 1e-3, "(f) 20 km/h drift 0.834 px/frame");
+        check(WindMath.windStreakPxPerFrame(20) == 10f, "(f) 20 km/h streaks 10 px/frame");
+        check(Math.abs(WindMath.leanAmount(20) - 0.375f) < 1e-6, "(f) 20 km/h lean 0.375");
+        check(Math.abs(WindMath.swayAmp(20) - 0.25125f) < 1e-5, "(f) 20 km/h sway amp 0.251");
+        check(Math.abs(WindMath.cloudDriftPxPerFrame(40) - 1.974f) < 1e-3, "(f) 40 km/h drift 1.974 px/frame");
+        check(WindMath.windStreakPxPerFrame(40) == 20f, "(f) 40 km/h streaks 20 px/frame");
+        check(WindMath.leanAmount(40) == 1f, "(f) 40 km/h lean is full");
+        check(WindMath.swayAmp(40) == 0.67f, "(f) 40 km/h sway amp is full 0.67");
+        check(WindMath.swaySpeed(40) == 0.27f, "(f) 40 km/h sway is the ~3 s gale");
+        System.out.println("  (f) wind bounds: 5000 random speeds + monotone sweep 0..200 km/h + 0/6/20/40 pins");
 
         // ================= (g) gear pinned LEFT in both moods =================
         String mainSrc = readSource("app/java/com/leo/salah/MainActivity.java");

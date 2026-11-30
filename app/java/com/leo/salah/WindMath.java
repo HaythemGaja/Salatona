@@ -15,30 +15,37 @@ public final class WindMath {
 
     /**
      * Cloud drift in px per animation frame (~140 ms tick), from the real
-     * wind speed: a 10 km/h breeze moves a cloud ~4 px/s across the sky,
-     * 40 km/h ~16 px/s. Calm air still drifts a touch (0.15 px/frame).
-     * The old fixed per-kind speeds (up to 9 px/frame = 64 px/s) made
-     * clouds race across the screen faster than any real wind.
+     * wind speed. A light breeze barely moves a cloud: below 8 km/h the
+     * drift is just the calm-air 0.15 px/frame (~1 px/s), and only above
+     * that does the wind add to it — 40 km/h is ~14 px/s, still well
+     * under the old fixed per-kind speeds (up to 9 px/frame = 64 px/s)
+     * that made clouds race across the screen faster than any real wind.
      */
     public static float cloudDriftPxPerFrame(float speedKmh) {
-        return Math.min(2.5f, 0.15f + Math.max(0f, speedKmh) * 0.057f);
+        return Math.min(2.5f, 0.15f + Math.max(0f, speedKmh - 8f) * 0.057f);
     }
 
-    /** Wind-streak speed in px per frame, from the real wind speed. */
+    /**
+     * Wind-streak speed in px per frame, from the real wind speed. Below
+     * 6 km/h the streaks crawl at 3 px/frame (~21 px/s); a 40 km/h gale
+     * is 20 px/frame. The old 6 + speed*0.45 already streaked at
+     * ~62 px/s in a 6 km/h breeze.
+     */
     public static float windStreakPxPerFrame(float speedKmh) {
-        return 6f + Math.max(0f, speedKmh) * 0.45f;
+        return 3f + Math.max(0f, speedKmh - 6f) * 0.5f;
     }
 
     /** Speed at which the lean/sway reach full strength. */
     private static final float FULL_KMH = 40f;
 
     /**
-     * Lean strength 0..1 for a wind speed: calm (&lt;5 km/h) is nearly zero,
-     * 30 km/h is strong, {@value #FULL_KMH}+ is full.
+     * Lean strength 0..1 for a wind speed: at or below 8 km/h the trees
+     * and grass do not lean at all (a 6 km/h breeze is near-still),
+     * 24 km/h is half lean, {@value #FULL_KMH}+ is full.
      */
     public static float leanAmount(float speedKmh) {
-        if (speedKmh <= 2f) return 0f;
-        float f = (speedKmh - 2f) / (FULL_KMH - 2f);
+        if (speedKmh <= 8f) return 0f;
+        float f = (speedKmh - 8f) / (FULL_KMH - 8f);
         return Math.max(0f, Math.min(1f, f));
     }
 
@@ -62,10 +69,14 @@ public final class WindMath {
         return 0.05f + leanAmount(speedKmh) * 0.22f;
     }
 
-    /** Sway amplitude as a fraction of the max lean offset, 0..1. */
+    /**
+     * Sway amplitude as a fraction of the max lean offset, 0..1. No lean,
+     * no sway: at or below 8 km/h the trees and grass are still, and the
+     * amplitude grows with the lean to full at a 40 km/h gale. (The old
+     * 0.12 base amplitude swayed visibly even in calm air.)
+     */
     public static float swayAmp(float speedKmh) {
-        if (speedKmh <= 2f) return 0f;
-        return 0.12f + leanAmount(speedKmh) * 0.55f;
+        return leanAmount(speedKmh) * 0.67f;
     }
 
     /**
